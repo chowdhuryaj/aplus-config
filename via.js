@@ -1,0 +1,335 @@
+// A+ config: keycode tables, name <-> code, macro text <-> bytes, VIA protocol calls.
+// No DOM here, so test.mjs can run it in node. Keycode values are QMK's (VIA protocol 12+).
+
+export const VID = 0x5043, PID = 0x81DB, LAYERS = 8, COLS = 8;
+
+// Buttons in matrix column order, positions from Ploopy's info.json (units).
+export const BUTTONS = [
+  { label: 'Bottom left', x: 0, y: 2.25, w: 1.75, h: 2 },
+  { label: 'Top left outer', x: 0, y: 0, w: 1, h: 2 },
+  { label: 'Top left', x: 1.25, y: 0, w: 1, h: 1.25 },
+  { label: 'Top right', x: 2.5, y: 0, w: 1, h: 1.25 },
+  { label: 'Top right outer', x: 3.75, y: 0, w: 1, h: 2 },
+  { label: 'Bottom right', x: 3, y: 2.25, w: 1.75, h: 2 },
+  { label: 'Knob left', x: 0.5, y: 4.5, w: 1.75, h: 1.5 },
+  { label: 'Knob right', x: 2.5, y: 4.5, w: 1.75, h: 1.5 },
+];
+
+export const LAYER_NAMES = ['Right-hand', 'Left-hand', 'Control', 'Layer 3', 'Layer 4', 'Layer 5', 'Layer 6', 'Layer 7'];
+
+// [code, QMK name, label, group, tip?]
+export const KEYS = [];
+const add = (group, code, name, label, tip) => KEYS.push({ code, name, label, group, tip });
+
+'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((c, i) => add('Letters', 4 + i, 'KC_' + c, c));
+'1234567890'.split('').forEach((c, i) => add('Numbers', 0x1E + i, 'KC_' + c, c));
+[[0x28, 'ENT', 'Enter'], [0x29, 'ESC', 'Esc'], [0x2A, 'BSPC', 'Bksp'], [0x2B, 'TAB', 'Tab'], [0x2C, 'SPC', 'Space'],
+ [0x4C, 'DEL', 'Del'], [0x49, 'INS', 'Ins'], [0x39, 'CAPS', 'Caps'], [0x65, 'APP', 'Menu']]
+  .forEach(([c, n, l]) => add('Editing', c, 'KC_' + n, l));
+[[0x2D, 'MINS', '-'], [0x2E, 'EQL', '='], [0x2F, 'LBRC', '['], [0x30, 'RBRC', ']'], [0x31, 'BSLS', '\\'], [0x33, 'SCLN', ';'],
+ [0x34, 'QUOT', "'"], [0x35, 'GRV', '`'], [0x36, 'COMM', ','], [0x37, 'DOT', '.'], [0x38, 'SLSH', '/']]
+  .forEach(([c, n, l]) => add('Punctuation', c, 'KC_' + n, l));
+for (let i = 1; i <= 24; i++) add('F-keys', i <= 12 ? 0x39 + i : 0x67 + i - 12, 'KC_F' + i, 'F' + i);
+[[0x50, 'LEFT', '←'], [0x52, 'UP', '↑'], [0x51, 'DOWN', '↓'], [0x4F, 'RGHT', '→'], [0x4A, 'HOME', 'Home'], [0x4D, 'END', 'End'],
+ [0x4B, 'PGUP', 'PgUp'], [0x4E, 'PGDN', 'PgDn'], [0x46, 'PSCR', 'PrtSc'], [0x47, 'SCRL', 'ScrLk'], [0x48, 'PAUS', 'Pause']]
+  .forEach(([c, n, l]) => add('Navigation', c, 'KC_' + n, l));
+[[0x53, 'NUM', 'NumLk'], [0x54, 'PSLS', 'P/'], [0x55, 'PAST', 'P*'], [0x56, 'PMNS', 'P-'], [0x57, 'PPLS', 'P+'], [0x58, 'PENT', 'PEnt'],
+ ...'123456789'.split('').map((d, i) => [0x59 + i, 'P' + d, 'P' + d]), [0x62, 'P0', 'P0'], [0x63, 'PDOT', 'P.'], [0x67, 'PEQL', 'P=']]
+  .forEach(([c, n, l]) => add('Numpad', c, 'KC_' + n, l));
+['CTL', 'SFT', 'ALT', 'GUI'].forEach((m, i) => {
+  const l = ['Ctrl', 'Shift', 'Alt/Opt', 'Cmd/Win'][i];
+  add('Modifiers', 0xE0 + i, 'KC_L' + m, 'L ' + l);
+  add('Modifiers', 0xE4 + i, 'KC_R' + m, 'R ' + l);
+});
+[[0xA8, 'MUTE', 'Mute'], [0xA9, 'VOLU', 'Vol +'], [0xAA, 'VOLD', 'Vol −'], [0xAE, 'MPLY', 'Play/Pause'], [0xAB, 'MNXT', 'Next'],
+ [0xAC, 'MPRV', 'Prev'], [0xAD, 'MSTP', 'Stop'], [0xBB, 'MFFD', 'FFwd'], [0xBC, 'MRWD', 'Rewind'], [0xB0, 'EJCT', 'Eject'],
+ [0xBD, 'BRIU', 'Bright +'], [0xBE, 'BRID', 'Bright −'], [0xC1, 'MCTL', 'Mission Ctl'], [0xC2, 'LPAD', 'Launchpad'],
+ [0xB6, 'WBAK', 'Web back'], [0xB7, 'WFWD', 'Web fwd'], [0xB9, 'WREF', 'Web reload'], [0xB5, 'WHOM', 'Web home'],
+ [0xB4, 'WSCH', 'Web search'], [0xBA, 'WFAV', 'Favorites'], [0xB1, 'MAIL', 'Mail'], [0xB2, 'CALC', 'Calculator'],
+ [0xB3, 'MYCM', 'My computer'], [0xBF, 'CPNL', 'Control panel'], [0xC0, 'ASST', 'Assistant'], [0xA5, 'PWR', 'Power'],
+ [0xA6, 'SLEP', 'Sleep'], [0xA7, 'WAKE', 'Wake']]
+  .forEach(([c, n, l]) => add('Media', c, 'KC_' + n, l));
+[[0xD1, 'BTN1', 'Left click'], [0xD2, 'BTN2', 'Right click'], [0xD3, 'BTN3', 'Middle click'], [0xD4, 'BTN4', 'Back'],
+ [0xD5, 'BTN5', 'Forward'], [0xD6, 'BTN6', 'Button 6'], [0xD7, 'BTN7', 'Button 7'], [0xD8, 'BTN8', 'Button 8'],
+ [0xD9, 'WHLU', 'Wheel ↑'], [0xDA, 'WHLD', 'Wheel ↓'], [0xDB, 'WHLL', 'Wheel ←'], [0xDC, 'WHLR', 'Wheel →'],
+ [0xCD, 'UP', 'Move ↑'], [0xCE, 'DOWN', 'Move ↓'], [0xCF, 'LEFT', 'Move ←'], [0xD0, 'RGHT', 'Move →'],
+ [0xDD, 'ACL0', 'Speed 0'], [0xDE, 'ACL1', 'Speed 1'], [0xDF, 'ACL2', 'Speed 2']]
+  .forEach(([c, n, l]) => add('Mouse', c, 'MS_' + n, l));
+// A+ keys. 0x7E40+ are the keymap's own keys (SAFE_RANGE); 0x7E00+ are Ploopy's shared ones.
+[[0x7E44, 'PKC_GESTURE', 'Flick gesture', 'Hold and flick the ball: 8 fixed commands (copy, paste, undo, desktops...)'],
+ [0x7E45, 'PKC_DRAG_SCROLL', 'Drag scroll', 'Ball scrolls while held (or toggles, see Drag mode toggle)'],
+ [0x7E47, 'PKC_BLINKY_DPI_CONFIG', 'DPI cycle', 'Cycles 600/900/1200/1600/2400, LEDs blink the step. Saved on the A+'],
+ [0x7E40, 'PKC_TGL_MIRROR', 'Hand toggle', 'Switches right/left-hand mode (layer 1 on top). Saved on the A+'],
+ [0x7E41, 'PKC_TGL_VERT_SCRL', 'V-knob arrows', 'Vertical knob: scroll or Up/Down arrows. Saved on the A+'],
+ [0x7E42, 'PKC_TGL_HORIZ_SCRL', 'H-knob arrows', 'Horizontal knob: scroll or Left/Right arrows. Saved on the A+'],
+ [0x7E43, 'PKC_TGL_DRAG_SCRL', 'Drag mode', 'Drag scroll key: hold or toggle. Saved on the A+'],
+ [0x7E46, 'PKC_ADJUST_LED_BRIGHTNESS', 'LED bright', 'Steps LED brightness 1-4. Saved on the A+'],
+ [0x7E00, 'DPI_CONFIG', 'DPI (no blink)', 'Ploopy common DPI cycle'],
+ [0x7E01, 'DRAG_SCROLL', 'Drag (basic)', 'Ploopy common drag scroll, ignores Drag mode']]
+  .forEach(([c, n, l, t]) => add('Ploopy', c, n, l, t));
+[[0x00, 'KC_NO', 'None', 'Does nothing'], [0x01, 'KC_TRNS', '▽', 'Transparent: uses the key from the layer below'],
+ [0x7C00, 'QK_BOOT', 'Bootloader', 'Puts the A+ in flashing mode'], [0x7C01, 'QK_REBOOT', 'Reboot', ''],
+ [0x7C03, 'QK_CLEAR_EEPROM', 'Clear EEPROM', 'Wipes keymap, macros and settings on next boot']]
+  .forEach(([c, n, l, t]) => add('Special', c, n, l, t));
+
+const byCode = new Map(KEYS.map(k => [k.code, k]));
+const byName = new Map();
+for (const k of KEYS) {
+  byName.set(k.name, k.code);
+  const short = k.name.replace(/^(KC|MS|QK|PKC)_/, '');
+  if (!byName.has(short)) byName.set(short, k.code); // KC_LEFT keeps LEFT, not MS_LEFT
+}
+for (const [a, b] of Object.entries({
+  KC_TRANSPARENT: 'KC_TRNS', _______: 'KC_TRNS', XXXXXXX: 'KC_NO', KC_ENTER: 'KC_ENT', KC_ESCAPE: 'KC_ESC',
+  KC_BACKSPACE: 'KC_BSPC', KC_SPACE: 'KC_SPC', KC_DELETE: 'KC_DEL', KC_RIGHT: 'KC_RGHT', KC_PGDOWN: 'KC_PGDN',
+  KC_LCMD: 'KC_LGUI', KC_RCMD: 'KC_RGUI', KC_LWIN: 'KC_LGUI', KC_LOPT: 'KC_LALT', KC_MEDIA_PLAY_PAUSE: 'KC_MPLY',
+  KC_BTN1: 'MS_BTN1', KC_BTN2: 'MS_BTN2', KC_BTN3: 'MS_BTN3', KC_BTN4: 'MS_BTN4', KC_BTN5: 'MS_BTN5',
+  KC_WH_U: 'MS_WHLU', KC_WH_D: 'MS_WHLD', KC_WH_L: 'MS_WHLL', KC_WH_R: 'MS_WHLR', QK_BOOTLOADER: 'QK_BOOT', RESET: 'QK_BOOT',
+})) byName.set(a, byName.get(b));
+
+// Modifier masks: 5 bits, 0x10 = right-hand side.
+const MODS = { LCTL: 1, C: 1, LSFT: 2, S: 2, LALT: 4, A: 4, LOPT: 4, LGUI: 8, G: 8, LCMD: 8, LWIN: 8,
+  RCTL: 0x11, RSFT: 0x12, RALT: 0x14, ALGR: 0x14, ROPT: 0x14, RGUI: 0x18, RCMD: 0x18, RWIN: 0x18,
+  LCS: 3, C_S: 3, LCA: 5, LCG: 9, LSA: 6, LSG: 0xA, SGUI: 0xA, LAG: 0xC, MEH: 7, HYPR: 0xF,
+  RCS: 0x13, RCA: 0x15, RSA: 0x16, RSG: 0x1A, RAG: 0x1C };
+const LAYER_OPS = { TO: 0x5200, MO: 0x5220, DF: 0x5240, TG: 0x5260, OSL: 0x5280, TT: 0x52C0, PDF: 0x52E0 };
+const LAYER_TIPS = { TO: 'Switch to', MO: 'Hold', DF: 'Default', TG: 'Toggle', OSL: 'Next key on', TT: 'Tap-toggle', PDF: 'Default (saved)' };
+
+const modBits = m => ['CTL', 'SFT', 'ALT', 'GUI'].filter((_, i) => m & (1 << i));
+const modName = m => modBits(m).map(b => 'MOD_' + (m & 0x10 ? 'R' : 'L') + b).join('|') || '0';
+const modLabel = m => modBits(m).map(b => ({ CTL: 'Ctrl', SFT: 'Shift', ALT: 'Alt', GUI: 'Cmd' })[b]).join('+');
+const hex = c => '0x' + c.toString(16).toUpperCase().padStart(4, '0');
+
+export function nameOf(code) {
+  if (byCode.has(code)) return byCode.get(code).name;
+  const lo = code & 0xFF, l = code & 0x1F;
+  if (code >= 0x100 && code < 0x2000) {
+    const m = code >> 8, side = m & 0x10 ? 'R' : 'L';
+    return modBits(m).reduceRight((s, b) => `${side}${b}(${s})`, nameOf(lo));
+  }
+  if (code >= 0x2000 && code < 0x4000) return `MT(${modName((code >> 8) & 0x1F)},${nameOf(lo)})`;
+  if (code >= 0x4000 && code < 0x5000) return `LT(${(code >> 8) & 0xF},${nameOf(lo)})`;
+  for (const [op, base] of Object.entries(LAYER_OPS)) if ((code & ~0x1F) === base) return `${op}(${l})`;
+  if ((code & ~0x1F) === 0x52A0) return `OSM(${modName(l)})`;
+  if (code >= 0x7700 && code < 0x7720) return 'M' + (code - 0x7700);
+  return hex(code);
+}
+
+export function labelOf(code) {
+  const k = byCode.get(code), lo = code & 0xFF, l = code & 0x1F;
+  if (k) return k.label;
+  if (code >= 0x100 && code < 0x2000) return (code >> 8 & 0x10 ? 'R ' : '') + modLabel(code >> 8) + '+' + labelOf(lo);
+  if (code >= 0x2000 && code < 0x4000) return `${labelOf(lo)} / hold ${modLabel((code >> 8) & 0x1F)}`;
+  if (code >= 0x4000 && code < 0x5000) return `${labelOf(lo)} / hold L${(code >> 8) & 0xF}`;
+  for (const [op, base] of Object.entries(LAYER_OPS)) if ((code & ~0x1F) === base) return `${LAYER_TIPS[op]} L${l}`;
+  if ((code & ~0x1F) === 0x52A0) return 'One-shot ' + modLabel(l);
+  if (code >= 0x7700 && code < 0x7720) return 'Macro ' + (code - 0x7700);
+  return hex(code);
+}
+
+export const tipOf = code => byCode.get(code)?.tip || nameOf(code) + ' · ' + hex(code);
+
+// Split "a,b(c,d)" on top-level commas.
+function args(s) {
+  const out = []; let depth = 0, cur = '';
+  for (const ch of s) {
+    if (ch === ',' && !depth) { out.push(cur.trim()); cur = ''; continue; }
+    if (ch === '(') depth++; if (ch === ')') depth--;
+    cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+function parseMods(s) {
+  return s.split('|').reduce((m, t) => {
+    t = t.trim().toUpperCase().replace(/^MOD_/, '');
+    if (!(t in MODS)) throw new Error('Unknown modifier ' + t);
+    return m | MODS[t];
+  }, 0);
+}
+
+const num = (s, max) => {
+  const n = Number(s);
+  if (!Number.isInteger(n) || n < 0 || n > max) throw new Error(`${s} must be 0-${max}`);
+  return n;
+};
+const basic = s => {
+  const c = parseKeycode(s);
+  if (c > 0xFF) throw new Error(s + ' is not a basic key');
+  return c;
+};
+
+// "KC_A", "A", "0x7E44", "LCTL(KC_C)", "LT(1,KC_A)", "MT(MOD_LSFT,KC_A)", "MO(2)", "M3"
+export function parseKeycode(s) {
+  s = String(s).trim();
+  if (/^0x[0-9a-f]{1,4}$/i.test(s)) return parseInt(s, 16);
+  const up = s.toUpperCase();
+  if (byName.has(up) || byName.has(s)) return byName.get(up) ?? byName.get(s);
+  let m = up.match(/^(?:M|MACRO\()(\d+)\)?$/);
+  if (m) return 0x7700 + num(m[1], 15);
+  m = up.match(/^(\w+)\((.*)\)$/);
+  if (!m) throw new Error('Unknown key ' + s);
+  const [, fn, rest] = m, a = args(rest);
+  if (fn in LAYER_OPS) return LAYER_OPS[fn] | num(a[0], 15);
+  if (fn === 'LT') return 0x4000 | num(a[0], 15) << 8 | basic(a[1]);
+  if (fn === 'MT') return 0x2000 | parseMods(a[0]) << 8 | basic(a[1]);
+  if (fn === 'OSM') return 0x52A0 | parseMods(a[0]);
+  if (fn in MODS) {
+    const inner = parseKeycode(a[0]);
+    if (inner >= 0x2000) throw new Error(fn + '() needs a basic key');
+    return ((inner >> 8) | MODS[fn]) << 8 | (inner & 0xFF);
+  }
+  throw new Error('Unknown function ' + fn);
+}
+
+// Build a keycode from a basic key plus modifier mask: together (combo) or hold-mod/tap-key.
+export const withMods = (code, mods, holdTap) => !mods ? code : (holdTap ? 0x2000 : 0) | mods << 8 | code;
+
+// ---- Macros: VIA text <-> QMK send_string bytes ----
+// Text is typed as-is. {KC_A} tap, {KC_LCTL,KC_C} chord, {+KC_X} press, {-KC_X} release, {250} wait ms.
+const PRE = 1, TAP = 1, DOWN = 2, UP = 3, DELAY = 4;
+
+export function macroToBytes(text) {
+  const out = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '{') {
+      const end = text.indexOf('}', i);
+      if (end < 0) throw new Error('Missing }');
+      const body = text.slice(i + 1, end).trim();
+      i = end;
+      if (/^\d+$/.test(body)) { out.push(PRE, DELAY, ...[...body].map(c => c.charCodeAt(0)), 0x7C); continue; }
+      const keys = args(body);
+      if (keys.length === 1 && /^[+-]/.test(keys[0])) {
+        out.push(PRE, keys[0][0] === '+' ? DOWN : UP, macroKey(keys[0].slice(1)));
+        continue;
+      }
+      const codes = keys.map(macroKey);
+      if (codes.length === 1) { out.push(PRE, TAP, codes[0]); continue; }
+      codes.forEach(c => out.push(PRE, DOWN, c));
+      [...codes].reverse().forEach(c => out.push(PRE, UP, c));
+      continue;
+    }
+    const c = ch.charCodeAt(0);
+    if ((c < 0x20 || c > 0x7E) && ch !== '\n' && ch !== '\t') throw new Error(`Can't type "${ch}" in a macro`);
+    out.push(c);
+  }
+  return out;
+}
+
+function macroKey(s) {
+  const c = parseKeycode(s);
+  if (c < 2 || c > 0xFF) throw new Error(s + ' can\'t go in a macro (basic keys, media and mouse only)');
+  return c;
+}
+
+export function bytesToMacro(b) {
+  let s = '';
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] !== PRE) { s += String.fromCharCode(b[i]); continue; }
+    const kind = b[++i];
+    if (kind === DELAY) {
+      let ms = '';
+      while (++i < b.length && b[i] !== 0x7C) ms += String.fromCharCode(b[i]);
+      s += `{${ms}}`;
+    } else {
+      const n = nameOf(b[++i]);
+      s += `{${kind === DOWN ? '+' : kind === UP ? '-' : ''}${n}}`;
+    }
+  }
+  return s;
+}
+
+export const encodeMacros = texts => texts.flatMap(t => [...macroToBytes(t), 0]);
+
+export function decodeMacros(bytes, count) {
+  const out = []; let cur = [];
+  for (const b of bytes) {
+    if (out.length === count) break;
+    if (b === 0) { out.push(bytesToMacro(cur)); cur = []; } else cur.push(b);
+  }
+  while (out.length < count) out.push('');
+  return out;
+}
+
+// ---- VIA protocol over any dev with cmd(bytes) -> Promise<Uint8Array(32)> ----
+const CHUNK = 28;
+
+export async function check(dev, bytes) {
+  const r = await dev.cmd(bytes);
+  if (r[0] === 0xFF) throw new Error('A+ refused command ' + hex(bytes[0]));
+  return r;
+}
+
+export async function readDevice(dev) {
+  const p = await check(dev, [0x01]);
+  const protocol = p[1] << 8 | p[2];
+  const layers = Math.min((await check(dev, [0x11]))[1], LAYERS);
+  const keymap = [];
+  for (let l = 0; l < layers; l++) {
+    keymap.push([]);
+    for (let c = 0; c < COLS; c++) {
+      const r = await check(dev, [0x04, l, 0, c]);
+      keymap[l].push(r[4] << 8 | r[5]);
+    }
+  }
+  const macroCount = (await check(dev, [0x0C]))[1];
+  const s = await check(dev, [0x0D]);
+  const macroSize = s[1] << 8 | s[2];
+  const buf = [];
+  for (let off = 0; off < macroSize; off += CHUNK) {
+    const n = Math.min(CHUNK, macroSize - off);
+    const r = await check(dev, [0x0E, off >> 8, off & 0xFF, n]);
+    buf.push(...r.slice(4, 4 + n));
+    if (buf.filter(b => b === 0).length >= macroCount) break;
+  }
+  return { protocol, layers, keymap, macroCount, macroSize, macros: decodeMacros(buf, macroCount) };
+}
+
+export const writeKey = (dev, layer, col, code) => check(dev, [0x05, layer, 0, col, code >> 8, code & 0xFF]);
+
+export async function writeMacros(dev, texts, size) {
+  const bytes = encodeMacros(texts);
+  if (bytes.length > size) throw new Error(`Macros use ${bytes.length} bytes, the A+ holds ${size}`);
+  for (let off = 0; off < bytes.length; off += CHUNK) {
+    const part = bytes.slice(off, off + CHUNK);
+    await check(dev, [0x0F, off >> 8, off & 0xFF, part.length, ...part]);
+  }
+  return bytes.length;
+}
+
+// Pressed buttons as a bit mask (bit n = column n).
+export const readMatrix = async dev => (await check(dev, [0x02, 0x03]))[3];
+
+// In-memory A+ that answers like the firmware does. Used by the demo and by test.mjs.
+export class FakeAPlus {
+  constructor() {
+    this.keymap = [
+      [0xD1, 0xD4, 0xD5, 0x7E45, 0xD2, 0xD3, 0x7E44, 0x5262],
+      [0xD3, 0xD2, 0x7E45, 0xD4, 0xD5, 0xD1, 0x5262, 0x7E44],
+      [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],
+      ...Array.from({ length: 5 }, () => Array(8).fill(1)),
+    ];
+    this.macro = new Uint8Array(3907);
+    this.pressed = 0;
+  }
+  async cmd(req) {
+    const r = new Uint8Array(32); r.set(req);
+    const [id, a, b, c] = req;
+    switch (id) {
+      case 0x01: r[1] = 0; r[2] = 13; break;
+      case 0x02: if (a === 3) { r[2] = 0; r[3] = this.pressed; } break;
+      case 0x04: r[4] = this.keymap[a][c] >> 8; r[5] = this.keymap[a][c] & 0xFF; break;
+      case 0x05: this.keymap[a][c] = req[4] << 8 | req[5]; break;
+      case 0x0C: r[1] = 16; break;
+      case 0x0D: r[1] = this.macro.length >> 8; r[2] = this.macro.length & 0xFF; break;
+      case 0x0E: r.set(this.macro.slice(a << 8 | b, (a << 8 | b) + c), 4); break;
+      case 0x0F: this.macro.set(req.slice(4, 4 + c), a << 8 | b); break;
+      case 0x11: r[1] = 8; break;
+      case 0x06: case 0x10: case 0x0B: break;
+      default: r[0] = 0xFF;
+    }
+    return r;
+  }
+}

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A+ Config</title>
+<style>
+:root { --bg:#111410; --card:#181c15; --card2:#20251c; --line:#2a2f25; --fg:#e7ebe0; --muted:#9aa290; --faint:#6f7766;
+  --lime:#b6f23a; --err:#ff8a80; --nav:#62d0ff; --media:#ffb547; --fn:#c79bff;
+  --mono:"JetBrains Mono",ui-monospace,monospace; --body:"Inter",system-ui,sans-serif; color-scheme: dark; }
+@media (prefers-color-scheme: light) { :root { --bg:#f3f4ef; --card:#fff; --card2:#eceee6; --line:#d6d9cf; --fg:#1b1e17;
+  --muted:#5d6455; --faint:#8a9380; --lime:#4c7a00; --err:#b3261e; color-scheme: light; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 var(--body); }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 18px; margin: 0; }
+#status { color: var(--muted); flex: 1; }
+#status.err { color: var(--err); }
+button { font: inherit; background: var(--card2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--lime); }
+button.primary { background: var(--lime); color: #111; border-color: var(--lime); font-weight: 600; }
+button.danger:hover { border-color: var(--err); color: var(--err); }
+button:disabled { opacity: .4; cursor: default; }
+nav.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+nav.tabs button { border-radius: 999px; padding: 4px 12px; }
+nav.tabs button.on { background: var(--fg); color: var(--bg); }
+main { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 20px; max-width: 1200px; margin: auto; }
+@media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.muted { color: var(--muted); } .small { font-size: 12px; }
+#device { position: relative; height: 380px; margin-top: 12px; }
+.btn { position: absolute; border: 2px solid var(--line); background: var(--card2); border-radius: 10px; display: flex;
+  flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 4px; cursor: pointer; overflow: hidden; }
+.btn b { font-size: 13px; word-break: break-word; }
+.btn span { font-size: 10px; color: var(--muted); }
+.btn.sel { border-color: var(--lime); box-shadow: 0 0 0 2px var(--lime) inset; }
+.btn.down { background: var(--lime); color: #111; }
+.btn.down span { color: #333; }
+.ball { position: absolute; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #e66, #822); opacity: .8; pointer-events: none; }
+.knob { position: absolute; border-radius: 6px; background: repeating-linear-gradient(90deg, var(--line) 0 3px, var(--card2) 3px 6px); pointer-events: none; }
+#info { margin-top: 12px; font-family: var(--mono); font-size: 12px; color: var(--muted); min-height: 3em; }
+.keys { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
+.keys button { min-width: 44px; padding: 6px 8px; font-size: 13px; }
+.keys.wide button { min-width: 110px; }
+h3 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+label.chip { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; cursor: pointer; user-select: none; }
+label.chip:has(input:checked) { border-color: var(--lime); color: var(--lime); }
+label.chip input { display: none; }
+input[type=text], textarea, select { font: 13px var(--mono); background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+textarea { width: 100%; resize: vertical; min-height: 34px; }
+.macro { display: grid; grid-template-columns: 40px 1fr; gap: 8px; align-items: start; margin-bottom: 6px; }
+.macro b { font-family: var(--mono); padding-top: 8px; }
+.err { color: var(--err); }
+.hidden { display: none !important; }
+code { font-family: var(--mono); background: var(--card2); padding: 1px 4px; border-radius: 4px; }
+ul { padding-left: 18px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ploopy A+ Config</h1>
+  <span id="status">Not connected. Use Chrome or Edge.</span>
+  <button id="demo">Demo</button>
+  <button id="connect" class="primary">Connect A+</button>
+</header>
+
+<main>
+  <section class="card">
+    <nav class="tabs" id="layers"></nav>
+    <div id="device"></div>
+    <div id="info">Pick a button, then pick what it does.</div>
+  </section>
+
+  <section class="card">
+    <nav class="tabs" id="pages" style="margin-bottom:14px"></nav>
+
+    <div data-page="Keys">
+      <nav class="tabs" id="groups" style="margin-bottom:10px"></nav>
+      <div class="row" id="modrow">
+        <span class="muted">Add</span>
+        <label class="chip"><input type="checkbox" value="1">Ctrl</label>
+        <label class="chip"><input type="checkbox" value="2">Shift</label>
+        <label class="chip"><input type="checkbox" value="4">Alt/Opt</label>
+        <label class="chip"><input type="checkbox" value="8">Cmd/Win</label>
+        <label class="chip"><input type="checkbox" value="16" id="rside">Right side</label>
+        <select id="modmode"><option value="">pressed together</option><option value="1">held, key on tap</option></select>
+      </div>
+      <div id="keylist"></div>
+    </div>
+
+    <div data-page="Layers" class="hidden">
+      <p class="muted small">Layer 0 is the right-hand base. Layer 1 sits on top of it in left-hand mode, so edit both if you switch hands. Layer 2 is the control layer. ▽ falls through to the layer below.</p>
+      <div id="layerkeys"></div>
+      <h3>Hold for a layer, tap for a key</h3>
+      <div class="row"><select id="ltlayer"></select><input type="text" id="ltkey" placeholder="KC_A" size="10"><button id="ltset">Set</button></div>
+    </div>
+
+    <div data-page="Macros" class="hidden">
+      <p class="muted small">Type text as-is. <code>{KC_A}</code> tap, <code>{KC_LCTL,KC_C}</code> chord, <code>{+KC_LSFT}</code> press, <code>{-KC_LSFT}</code> release, <code>{250}</code> wait 250 ms. Put a macro on a button from Keys → Macros.</p>
+      <div id="macros"></div>
+      <div class="row"><button id="savemacros" class="primary">Save macros to A+</button><span id="macrometer" class="muted"></span></div>
+    </div>
+
+    <div data-page="Any" class="hidden">
+      <p class="muted small">Any QMK keycode by name or hex: <code>LCTL(KC_C)</code>, <code>LCG(KC_RIGHT)</code>, <code>LT(1,KC_A)</code>, <code>MT(MOD_LSFT,KC_A)</code>, <code>TG(2)</code>, <code>M3</code>, <code>0x7E44</code>.</p>
+      <div class="row"><input type="text" id="anyin" size="30"><button id="anyset" class="primary">Set</button></div>
+      <div id="anyout" class="muted small"></div>
+    </div>
+
+    <div data-page="Test" class="hidden">
+      <p class="muted">Press buttons on the A+. They light up here. Clicks still reach the computer.</p>
+    </div>
+
+    <div data-page="Device" class="hidden">
+      <h3>Backup</h3>
+      <p class="muted small">Same file format as VIA's Save/Load, so backups move between the two.</p>
+      <div class="row"><button id="export">Save backup file</button><button id="import">Load backup file</button><input type="file" id="file" accept=".json" class="hidden"></div>
+      <h3>Settings stored on the A+</h3>
+      <p class="muted small">The firmware keeps these in its own memory and has no USB command to read or set them. Put the key on a button (Keys → Ploopy; the Control layer has them all), press it, and watch the LEDs blink.</p>
+      <ul class="small" id="settings"></ul>
+      <p class="muted small">Not changeable without flashing new firmware: flick gesture commands, knob scroll speed, DPI steps, LED colours. The knobs always scroll (volume on the Control layer).</p>
+      <h3>Reset</h3>
+      <div class="row">
+        <button class="danger" id="resetkeys">Reset keymap to Ploopy default</button>
+        <button class="danger" id="resetmacros">Clear all macros</button>
+        <button class="danger" id="boot">Bootloader mode</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+import * as v from './via.js';
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => {
+  const { dataset, ...rest } = props, e = Object.assign(document.createElement(tag), rest);
+  Object.assign(e.dataset, dataset); e.append(...kids); return e;
+};
+
+let dev = null, data = null, layer = 0, sel = 0, page = 'Keys', group = 'Letters', pollTimer = 0;
+
+const status = (msg, err) => { $('#status').textContent = msg; $('#status').className = err ? 'err' : ''; };
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { status(e.message, true); } };
+
+// ---- WebHID device: one command at a time, 32-byte reports, raw HID usage page 0xFF60 ----
+class HidDev {
+  constructor(hid) {
+    this.hid = hid; this.q = Promise.resolve();
+    hid.addEventListener('inputreport', e => this.res?.(new Uint8Array(e.data.buffer)));
+  }
+  cmd(bytes) {
+    const p = this.q.then(() => new Promise((ok, bad) => {
+      const t = setTimeout(() => { this.res = null; bad(new Error('No reply from the A+. Replug it and connect again.')); }, 1000);
+      this.res = r => { clearTimeout(t); this.res = null; ok(r); };
+      const b = new Uint8Array(32); b.set(bytes);
+      this.hid.sendReport(0, b).catch(e => { clearTimeout(t); bad(e); });
+    }));
+    this.q = p.catch(() => {});
+    return p;
+  }
+}
+
+async function connect() {
+  if (!navigator.hid) return status('This browser has no WebHID. Open the page in Chrome or Edge.', true);
+  const [hid] = await navigator.hid.requestDevice({ filters: [{ vendorId: v.VID, productId: v.PID, usagePage: 0xFF60, usage: 0x61 }] });
+  if (!hid) return;
+  if (!hid.opened) await hid.open();
+  await load(new HidDev(hid), 'Connected');
+}
+
+async function load(d, label) {
+  dev = d; status('Reading…');
+  data = await v.readDevice(dev);
+  if (data.protocol < 12) status(`Firmware speaks VIA protocol ${data.protocol}; key names assume 12 or newer.`, true);
+  else status(`${label}. Changes save to the A+ as you make them.`);
+  draw();
+}
+
+navigator.hid?.addEventListener('disconnect', () => { if (dev instanceof HidDev) { dev = null; data = null; status('A+ unplugged.', true); draw(); } });
+
+// ---- Drawing ----
+const U = 62;
+function draw() {
+  $('#layers').replaceChildren(...v.LAYER_NAMES.map((n, i) =>
+    el('button', { textContent: `${i} ${n}`, className: i === layer ? 'on' : '', onclick: () => { layer = i; draw(); } })));
+  const dv = $('#device');
+  dv.replaceChildren(
+    el('div', { className: 'ball', style: `left:${1.75 * U}px;top:${2.2 * U}px;width:${1.25 * U}px;height:${1.25 * U}px` }),
+    ...v.BUTTONS.map((b, c) => {
+      const code = data?.keymap[layer][c];
+      return el('div', {
+        className: 'btn' + (c === sel ? ' sel' : ''), dataset: { col: c },
+        style: `left:${b.x * U}px;top:${b.y * U}px;width:${b.w * U - 6}px;height:${b.h * U - 6}px`,
+        title: code == null ? b.label : v.tipOf(code),
+        onclick: () => { sel = c; draw(); },
+      }, el('b', { textContent: code == null ? '—' : v.labelOf(code) }), el('span', { textContent: b.label }));
+    }));
+  const code = data?.keymap[layer][sel];
+  $('#info').textContent = code == null ? 'Connect the A+ or open the demo.' :
+    `${v.BUTTONS[sel].label}, layer ${layer}: ${v.nameOf(code)}  (0x${code.toString(16).toUpperCase().padStart(4, '0')})`;
+  $('#pages').replaceChildren(...['Keys', 'Layers', 'Macros', 'Any', 'Test', 'Device'].map(p =>
+    el('button', { textContent: p, className: p === page ? 'on' : '', onclick: () => { page = p; draw(); } })));
+  document.querySelectorAll('[data-page]').forEach(e => e.classList.toggle('hidden', e.dataset.page !== page));
+  drawKeys(); drawLayers();
+  if (page === 'Macros') drawMacros();
+  clearInterval(pollTimer);
+  if (page === 'Test' && dev) pollTimer = setInterval(guard(poll), 40);
+}
+
+const groups = [...new Set(v.KEYS.map(k => k.group)), 'Macros'];
+function drawKeys() {
+  $('#groups').replaceChildren(...groups.map(g =>
+    el('button', { textContent: g, className: g === group ? 'on' : '', onclick: () => { group = g; draw(); } })));
+  const basicGroup = !['Ploopy', 'Special', 'Macros'].includes(group);
+  $('#modrow').classList.toggle('hidden', !basicGroup);
+  const keys = group === 'Macros'
+    ? Array.from({ length: data?.macroCount || 16 }, (_, i) => ({ code: 0x7700 + i, label: 'M' + i, tip: data?.macros[i] || '(empty)' }))
+    : v.KEYS.filter(k => k.group === group);
+  $('#keylist').replaceChildren(el('div', { className: 'keys' + (['Ploopy', 'Special', 'Media', 'Mouse'].includes(group) ? ' wide' : '') },
+    ...keys.map(k => el('button', { textContent: k.label, title: k.tip || k.name, onclick: () => assign(basicGroup ? withMods(k.code) : k.code) }))));
+}
+
+function withMods(code) {
+  let m = 0;
+  $('#modrow').querySelectorAll('input:checked').forEach(i => m |= +i.value);
+  if (m === 16) m = 0;
+  return v.withMods(code, m, !!$('#modmode').value);
+}
+
+const OPS = [['MO', 'Hold for'], ['TG', 'Toggle'], ['TO', 'Switch to'], ['TT', 'Tap-toggle'], ['OSL', 'Next key on'], ['DF', 'Set default']];
+function drawLayers() {
+  $('#layerkeys').replaceChildren(...OPS.flatMap(([op, txt]) => [
+    el('h3', { textContent: txt + ' layer' }),
+    el('div', { className: 'keys' }, ...v.LAYER_NAMES.map((n, i) =>
+      el('button', { textContent: i, title: n, onclick: () => assign(v.parseKeycode(`${op}(${i})`)) })))]));
+  if (!$('#ltlayer').options.length) $('#ltlayer').append(...v.LAYER_NAMES.map((n, i) => el('option', { value: i, textContent: `${i} ${n}` })));
+}
+
+function drawMacros() {
+  if (!data) return $('#macros').replaceChildren(el('p', { className: 'muted', textContent: 'Connect first.' }));
+  if ($('#macros').children.length === data.macroCount) return meter();
+  $('#macros').replaceChildren(...data.macros.map((t, i) =>
+    el('div', { className: 'macro' }, el('b', { textContent: 'M' + i }),
+      el('textarea', { value: t, rows: 1, oninput: meter, spellcheck: false }))));
+  meter();
+}
+
+function macroTexts() { return [...$('#macros').querySelectorAll('textarea')].map(t => t.value); }
+function meter() {
+  try {
+    const n = v.encodeMacros(macroTexts()).length;
+    $('#macrometer').textContent = `${n} / ${data.macroSize} bytes`;
+    $('#macrometer').className = n > data.macroSize ? 'err' : 'muted';
+  } catch (e) { $('#macrometer').textContent = e.message; $('#macrometer').className = 'err'; }
+}
+
+async function poll() {
+  const m = await v.readMatrix(dev);
+  document.querySelectorAll('.btn').forEach(b => b.classList.toggle('down', !!(m >> b.dataset.col & 1)));
+}
+
+// ---- Actions ----
+async function assign(code) {
+  if (!dev) return status('Connect the A+ first.', true);
+  await v.writeKey(dev, layer, sel, code);
+  data.keymap[layer][sel] = code;
+  status(`Saved: ${v.BUTTONS[sel].label} on layer ${layer} = ${v.labelOf(code)}`);
+  draw();
+}
+
+$('#connect').onclick = guard(connect);
+$('#demo').onclick = guard(() => load(new v.FakeAPlus(), 'Demo A+ (nothing is sent to a device)'));
+$('#ltset').onclick = guard(() => assign(v.parseKeycode(`LT(${$('#ltlayer').value},${$('#ltkey').value})`)));
+$('#anyin').oninput = () => { try { const c = v.parseKeycode($('#anyin').value); $('#anyout').textContent = `${v.labelOf(c)} · ${v.nameOf(c)} · 0x${c.toString(16).toUpperCase()}`; } catch (e) { $('#anyout').textContent = e.message; } };
+$('#anyset').onclick = guard(() => assign(v.parseKeycode($('#anyin').value)));
+$('#savemacros').onclick = guard(async () => {
+  if (!dev) return status('Connect the A+ first.', true);
+  const n = await v.writeMacros(dev, macroTexts(), data.macroSize);
+  data.macros = macroTexts();
+  status(`Macros saved (${n} bytes).`);
+});
+
+$('#export').onclick = () => {
+  if (!data) return status('Connect the A+ first.', true);
+  const file = { name: 'Ploopy A+ Trackball', vendorProductId: v.VID * 65536 + v.PID,
+    macros: data.macros, layers: data.keymap.map(l => l.map(v.nameOf)) };
+  const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })), download: 'aplus-backup.json' });
+  a.click();
+};
+$('#import').onclick = () => $('#file').click();
+$('#file').onchange = guard(async e => {
+  const f = JSON.parse(await e.target.files[0].text()); e.target.value = '';
+  if (!dev) return status('Connect the A+ first.', true);
+  const keymap = f.layers.slice(0, data.layers).map(l => l.slice(0, v.COLS).map(k => typeof k === 'number' ? k : v.parseKeycode(k)));
+  if (f.macros) v.encodeMacros(f.macros); // throws before anything is written if a macro is bad
+  if (!confirm(`Overwrite ${keymap.length} layers${f.macros ? ' and all macros' : ''} on the A+?`)) return;
+  for (let l = 0; l < keymap.length; l++) for (let c = 0; c < keymap[l].length; c++) await v.writeKey(dev, l, c, keymap[l][c]);
+  if (f.macros) await v.writeMacros(dev, [...f.macros, ...Array(16).fill('')].slice(0, data.macroCount), data.macroSize);
+  await load(dev, 'Backup loaded');
+});
+const danger = (q, bytes, after) => guard(async () => {
+  if (!dev) return status('Connect the A+ first.', true);
+  if (!confirm(q)) return;
+  await dev.cmd(bytes);
+  if (after) await load(dev, after);
+});
+$('#resetkeys').onclick = danger('Reset every layer to the Ploopy default keymap? Your button changes are lost.', [0x06], 'Keymap reset');
+$('#resetmacros').onclick = danger('Erase all 16 macros?', [0x10], 'Macros cleared');
+$('#boot').onclick = danger('Put the A+ in bootloader mode? It stops working as a mouse until you unplug and replug it.', [0x0B]);
+
+$('#settings').append(...v.KEYS.filter(k => k.group === 'Ploopy' && /Saved on/.test(k.tip))
+  .map(k => el('li', {}, el('b', { textContent: k.label }), ': ' + k.tip.replace('. Saved on the A+', ''))));
+draw();
+if (new URLSearchParams(location.search).has('demo')) $('#demo').click();
+</script>
+</body>
+</html>
