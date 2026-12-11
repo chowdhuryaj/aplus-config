@@ -25,6 +25,8 @@
       #include "dragscroll_straighten.h"
     #endif // defined( COMMUNITY_MODULE_DRAGSCROLL_STRAIGHTEN_ENABLE)
 
+    int16_t ap_scroll_notch(void); // keymap.c: 120 on Windows/Linux hi-res, 1 elsewhere
+
     int16_t accumulated_h = 0;
     int16_t accumulated_v = 0;
     int32_t accumulated_q_h = 0, accumulated_q_v = 0; // A+: quarter-unit drag scroll remainders
@@ -140,17 +142,21 @@
             #endif // defined( COMMUNITY_MODULE_DRAGSCROLL_STRAIGHTEN_ENABLE)
 
             #if defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
+                int32_t scale = 4 * (int32_t)ap_scroll_notch();
                 if(ploopyvia_config.dragscroll_divisor_h > 0){
                     // A+: divisor is stored in quarters, so divide quarter-units to keep 0.25 steps.
-                    accumulated_q_h += mouse_report.x * 4;
-                    mouse_report.h = accumulated_q_h / ploopyvia_config.dragscroll_divisor_h;
-                    if(ploopyvia_config.dragscroll_invert_h){ mouse_report.h = -mouse_report.h; }
+                    // Scaled by the host notch so a divisor means the same ball travel per notch on every OS.
+                    accumulated_q_h += (int32_t)mouse_report.x * scale;
+                    int32_t out_h = accumulated_q_h / ploopyvia_config.dragscroll_divisor_h;
+                    out_h = MIN(MAX(out_h, INT16_MIN), INT16_MAX);
+                    mouse_report.h = ploopyvia_config.dragscroll_invert_h ? -out_h : out_h;
                     accumulated_q_h %= ploopyvia_config.dragscroll_divisor_h;
                 }
                 if(ploopyvia_config.dragscroll_divisor_v > 0){
-                    accumulated_q_v += mouse_report.y * 4;
-                    mouse_report.v = accumulated_q_v / ploopyvia_config.dragscroll_divisor_v;
-                    if(ploopyvia_config.dragscroll_invert_v){ mouse_report.v = -mouse_report.v; }
+                    accumulated_q_v += (int32_t)mouse_report.y * scale;
+                    int32_t out_v = accumulated_q_v / ploopyvia_config.dragscroll_divisor_v;
+                    out_v = MIN(MAX(out_v, INT16_MIN), INT16_MAX);
+                    mouse_report.v = ploopyvia_config.dragscroll_invert_v ? -out_v : out_v;
                     accumulated_q_v %= ploopyvia_config.dragscroll_divisor_v;
                 }
             #else // defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)

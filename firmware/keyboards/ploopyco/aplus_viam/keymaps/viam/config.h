@@ -7,7 +7,7 @@
 #define APLUS_EE_OFFSET 96
 #define APLUS_DYN_OFFSET 128 // tap dances + combos
 // Bump on any EEPROM layout change: QMK then reads zeros, the A+ magic fails and defaults load.
-#define EECONFIG_USER_DATA_VERSION 0xA7000003
+#define EECONFIG_USER_DATA_VERSION 0xA7000004
 
 #define TAPPING_TERM_PER_KEY
 #define COMBO_TERM_PER_COMBO

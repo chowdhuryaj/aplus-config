@@ -226,9 +226,9 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   // seeded defaults (keymap.c eeconfig_init_aplus, aplus_dynamic.c dyn_defaults)
   const rng = (id, hi) => ({ type: 'range', options: [0, hi], content: ['x', 0, id] });
   assert.equal(await v.readItem(f, rng(121, 4)), 4);
-  assert.equal(await v.readItem(f, rng(123, 32)), 4);
-  assert.equal(await v.readItem(f, rng(124, 32)), 2);
-  assert.equal(await v.readItem(f, rng(125, 2880)), 480);
+  assert.equal(await v.readItem(f, rng(123, 32)), 2);
+  assert.equal(await v.readItem(f, rng(124, 32)), 1);
+  assert.equal(await v.readItem(f, rng(125, 2880)), 160);
   assert.equal(await v.readItem(f, rng(126, 2880)), 240);
   assert.equal(await v.readItem(f, rng(129, 1000)), 40);
   assert.equal(await v.readItem(f, rng(142, 500)), 50);

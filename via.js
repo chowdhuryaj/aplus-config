@@ -78,7 +78,7 @@ BASE.splice(BASE.length - SPECIAL.length);
 // Custom firmware: Ploopy group = definition's customKeycodes (0x7E00+i) plus OS_* and the drag-scroll tap dance.
 const OS_KEYS = [[0x7E40, 'OS_COPY', 'Copy', 'Copy (Cmd/Ctrl)'], [0x7E41, 'OS_PASTE', 'Paste', 'Paste (Cmd/Ctrl)'],
   [0x7E42, 'OS_CUT', 'Cut', 'Cut (Cmd/Ctrl)'], [0x7E43, 'OS_UNDO', 'Undo', 'Undo (Cmd/Ctrl)'],
-  [0x7E44, 'OS_REDO', 'Redo', 'Redo (Cmd/Ctrl)'], [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll (hold) / toggle (double tap)']];
+  [0x7E44, 'OS_REDO', 'Redo', 'Redo (Cmd/Ctrl)'], [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle, hold for momentary']];
 
 let byCode, byName;
 // Switch the key tables between stock and custom firmware. Call again after reading the definition's customKeycodes.
@@ -434,7 +434,7 @@ export class FakeAPlus {
       set('0,132', 0); // orientation 0° (keymap.c eeconfig_init_aplus)
       [235, 236, 237, 238, 239, 240, 242, 243, 244, 245, 246].forEach(id => set('0,' + id, 1)); // every feature built in
       set('0,250', 1); set('0,251', 2); // PMW3360, RP2040
-      set('0,121', 4); set('0,123', 4); set('0,124', 2); set('0,125', 480 >> 8, 480 & 0xFF); set('0,126', 0, 240); set('0,129', 0, 40);
+      set('0,121', 4); set('0,123', 2); set('0,124', 1); set('0,125', 160 >> 8, 160 & 0xFF); set('0,126', 0, 240); set('0,129', 0, 40);
       set('0,142', 0, 50);
       for (let i = 0; i < 8; i++) set(`0,140,${i},4`, 0, 200);
       [[180, 220], [66, 240], [0, 255], [128, 255], [128, 255], [128, 255], [128, 255], [128, 255], [10, 250], [240, 250]]

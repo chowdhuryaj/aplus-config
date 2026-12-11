@@ -186,14 +186,14 @@ static void ap_apply_led(void);
 void eeconfig_init_aplus(void) {
     ap = (aplus_config_t){
         .magic = APLUS_MAGIC, .left_handed = false, .led_brightness = 4, .hires = 0,
-        .div_v = TMAG5273_VERTICAL_WHEEL_SPEED_DIV, .div_h = TMAG5273_HORIZONAL_WHEEL_SPEED_DIV,
-        .lowres_tick = TMAG5273_LOWRES_TICK_SIZE, .key_tick = 240,
+        .div_v = 2, .div_h = 1,
+        .lowres_tick = 160, .key_tick = 240,
         .invert_l = false, .invert_r = false, .flick_threshold = POINTING_DEVICE_GESTURES_THRESHOLD,
         .drag_lines = false, .orientation = 0,
     };
-    // Stock A+ drag scroll speed (divisor 1.0 across, 0.3 down) in plodah's quarter units.
-    ploopyvia_config.dragscroll_divisor_h = 4;
-    ploopyvia_config.dragscroll_divisor_v = 1;
+    // Quarter units, scaled per OS in drag scroll: 32 = 8 ball counts per notch.
+    ploopyvia_config.dragscroll_divisor_h = 32;
+    ploopyvia_config.dragscroll_divisor_v = 32;
     ap_save();
     dyn_defaults();
     // Apply the defaults now, so a reset at runtime takes effect without a replug.
@@ -316,6 +316,7 @@ static bool host_hires(void) {
     return os == OS_WINDOWS || os == OS_LINUX;
 }
 static int16_t notch(void) { return host_hires() ? POINTING_DEVICE_HIRES_SCROLL_MULTIPLIER : 1; }
+int16_t ap_scroll_notch(void) { return notch(); }
 static report_mouse_t wheel_pending; // wheel keys on buttons and flicks, sent with the next report
 static void add_scroll(report_mouse_t *r, uint16_t kc, int16_t amount);
 // One real notch with the next report. Wheel keys on buttons, flicks, combos and tap dances use this.
@@ -436,9 +437,10 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
             }
         } else {
             wh->tick_acc += delta;
-            if (abs(wh->tick_acc) > ap.lowres_tick) {
+            for (uint8_t n = 0; abs(wh->tick_acc) >= ap.lowres_tick; n++) {
+                if (n == 4) { wh->tick_acc = 0; break; }
                 add_scroll(r, kc, notch());
-                wh->tick_acc = 0;
+                wh->tick_acc += wh->tick_acc > 0 ? -(int32_t)ap.lowres_tick : ap.lowres_tick;
             }
         }
         return;
