@@ -15,7 +15,7 @@ export const BUTTONS = [
   { label: 'Knob right', x: 2.5, y: 4.5, w: 1.75, h: 1.5 },
 ];
 
-export const LAYER_NAMES = ['Right-hand', 'Left-hand', 'Control', 'Layer 3', 'Layer 4', 'Layer 5', 'Layer 6', 'Layer 7'];
+export const LAYER_NAMES = ['Right-hand', 'Layer 1', 'Control', 'Layer 3', 'Layer 4', 'Layer 5', 'Layer 6', 'Layer 7'];
 
 // [code, QMK name, label, group, tip?]
 export const KEYS = [];
@@ -59,7 +59,7 @@ for (let i = 1; i <= 24; i++) add('F-keys', i <= 12 ? 0x39 + i : 0x67 + i - 12, 
 const STOCK_PLOOPY = [[0x7E44, 'PKC_GESTURE', 'Flick gesture', 'Hold and flick the ball: 8 fixed commands (copy, paste, undo, desktops...)'],
  [0x7E45, 'PKC_DRAG_SCROLL', 'Drag scroll', 'Ball scrolls while held (or toggles, see Drag mode toggle)'],
  [0x7E47, 'PKC_BLINKY_DPI_CONFIG', 'DPI cycle', 'Cycles 600/900/1200/1600/2400, LEDs blink the step. Saved on the A+'],
- [0x7E40, 'PKC_TGL_MIRROR', 'Hand toggle', 'Switches right/left-hand mode (layer 1 on top). Saved on the A+'],
+ [0x7E40, 'PKC_TGL_MIRROR', 'Hand toggle', 'Switches right/left-hand mode (mirrors every layer). Saved on the A+'],
  [0x7E41, 'PKC_TGL_VERT_SCRL', 'V-knob arrows', 'Vertical knob: scroll or Up/Down arrows. Saved on the A+'],
  [0x7E42, 'PKC_TGL_HORIZ_SCRL', 'H-knob arrows', 'Horizontal knob: scroll or Left/Right arrows. Saved on the A+'],
  [0x7E43, 'PKC_TGL_DRAG_SCRL', 'Drag mode', 'Drag scroll key: hold or toggle. Saved on the A+'],
@@ -82,7 +82,7 @@ let byCode, byName;
 // Switch the key tables between stock and custom firmware. Call again after reading the definition's customKeycodes.
 export function useFirmware(custom = false, defs = []) {
   const ploopy = custom
-    ? [...defs.map((d, i) => [0x7E00 + i, d.name, d.shortName || d.name, d.title || d.name]), ...OS_KEYS,
+    ? [...defs.map((d, i) => /Jiggler/.test(d.name) ? null : [0x7E00 + i, d.name, d.shortName || d.name, d.title || d.name]).filter(Boolean), ...OS_KEYS, // jiggler is not built: skip it, keep the index
        ...Array.from({ length: 8 }, (_, i) => [0x5701 + i, `TD(${i + 1})`, `Tap dance ${i + 1}`, `Tap dance ${i + 1}: set tap, hold and double tap in Settings`])]
     : STOCK_PLOOPY;
   KEYS.splice(0, KEYS.length, ...BASE, ...ploopy.map(([code, name, label, tip]) => ({ code, name, label, tip, group: 'Ploopy' })), ...SPECIAL);
@@ -101,6 +101,10 @@ function addAliases() { for (const [a, b] of Object.entries({
   KC_LCMD: 'KC_LGUI', KC_RCMD: 'KC_RGUI', KC_LWIN: 'KC_LGUI', KC_LOPT: 'KC_LALT', KC_MEDIA_PLAY_PAUSE: 'KC_MPLY',
   KC_BTN1: 'MS_BTN1', KC_BTN2: 'MS_BTN2', KC_BTN3: 'MS_BTN3', KC_BTN4: 'MS_BTN4', KC_BTN5: 'MS_BTN5',
   KC_WH_U: 'MS_WHLU', KC_WH_D: 'MS_WHLD', KC_WH_L: 'MS_WHLL', KC_WH_R: 'MS_WHLR', QK_BOOTLOADER: 'QK_BOOT', RESET: 'QK_BOOT',
+  KC_MS_UP: 'MS_UP', KC_MS_DOWN: 'MS_DOWN', KC_MS_LEFT: 'MS_LEFT', KC_MS_RIGHT: 'MS_RGHT',
+  KC_MS_WH_UP: 'MS_WHLU', KC_MS_WH_DOWN: 'MS_WHLD', KC_MS_WH_LEFT: 'MS_WHLL', KC_MS_WH_RIGHT: 'MS_WHLR',
+  ...Object.fromEntries([...Array(8)].map((_, i) => ['KC_MS_BTN' + (i + 1), 'MS_BTN' + (i + 1)])),
+  ...Object.fromEntries([0, 1, 2].map(i => ['KC_MS_ACCEL' + i, 'MS_ACL' + i])), // VIA's names
 })) byName.set(a, byName.get(b)); }
 useFirmware(false);
 
@@ -192,6 +196,7 @@ export function parseKeycode(s) {
   const [, fn, rest] = m, a = args(rest);
   if (fn in LAYER_OPS) return LAYER_OPS[fn] | num(a[0], 15);
   if (fn === 'TD') return 0x5700 + num(a[0], 255);
+  if (fn === 'CUSTOM') return 0x7E00 + num(a[0], 255);
   if (fn === 'LT') return 0x4000 | num(a[0], 15) << 8 | basic(a[1]);
   if (fn === 'MT') return 0x2000 | parseMods(a[0]) << 8 | basic(a[1]);
   if (fn === 'OSM') return 0x52A0 | parseMods(a[0]);
@@ -207,13 +212,14 @@ export function parseKeycode(s) {
 export const withMods = (code, mods, holdTap) => !mods ? code : (holdTap ? 0x2000 : 0) | mods << 8 | code;
 
 // ---- Macros: VIA text <-> QMK send_string bytes ----
-// Text is typed as-is. {KC_A} tap, {KC_LCTL,KC_C} chord, {+KC_X} press, {-KC_X} release, {250} wait ms.
+// Text is typed as-is; {{ and }} type a literal { and }. {KC_A} tap, {KC_LCTL,KC_C} chord, {+KC_X} press, {-KC_X} release, {250} wait ms.
 const PRE = 1, TAP = 1, DOWN = 2, UP = 3, DELAY = 4;
 
 export function macroToBytes(text) {
   const out = [];
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
+    if ((ch === '{' || ch === '}') && text[i + 1] === ch) { out.push(ch.charCodeAt(0)); i++; continue; }
     if (ch === '{') {
       const end = text.indexOf('}', i);
       if (end < 0) throw new Error('Missing }');
@@ -247,7 +253,7 @@ function macroKey(s) {
 export function bytesToMacro(b) {
   let s = '';
   for (let i = 0; i < b.length; i++) {
-    if (b[i] !== PRE) { s += String.fromCharCode(b[i]); continue; }
+    if (b[i] !== PRE) { const c = String.fromCharCode(b[i]); s += c === '{' || c === '}' ? c + c : c; continue; }
     const kind = b[++i];
     if (kind === DELAY) {
       let ms = '';
@@ -276,9 +282,32 @@ export function decodeMacros(bytes, count) {
 // ---- VIA protocol over any dev with cmd(bytes) -> Promise<Uint8Array(32)> ----
 const CHUNK = 28;
 
+// WebHID device: one command at a time, 32-byte reports. A reply counts only if byte 0 is the command id or 0xFF,
+// so a late reply to an earlier (timed out) command is dropped. Reset and macro clear get 5 s, the rest 1 s.
+export class HidDev {
+  constructor(hid) {
+    this.hid = hid; this.q = Promise.resolve();
+    hid.oninputreport = e => { // assignment, not addEventListener: reconnecting must not stack listeners
+      const r = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
+      if (this.res && (r[0] === this.id || r[0] === 0xFF)) this.res(r);
+    };
+  }
+  cmd(bytes) {
+    const p = this.q.then(() => new Promise((ok, bad) => {
+      const t = setTimeout(() => { this.res = null; bad(new Error('No reply from the A+. Replug it and connect again.')); }, bytes[0] === 0x06 || bytes[0] === 0x10 ? 5000 : 1000);
+      this.id = bytes[0];
+      this.res = r => { clearTimeout(t); this.res = null; ok(r); };
+      const b = new Uint8Array(32); b.set(bytes);
+      this.hid.sendReport(0, b).catch(e => { clearTimeout(t); this.res = null; bad(e); });
+    }));
+    this.q = p.catch(() => {});
+    return p;
+  }
+}
+
 export async function check(dev, bytes) {
   const r = await dev.cmd(bytes);
-  if (r[0] === 0xFF) throw new Error('A+ refused command ' + hex(bytes[0]));
+  if (r[0] === 0xFF) throw Object.assign(new Error('A+ refused command ' + hex(bytes[0])), { refused: true });
   return r;
 }
 
@@ -295,26 +324,40 @@ export async function readDevice(dev, rows) {
   const custom = rows ? rows > 1 : !!(await detectCustom(dev));
   rows ??= custom ? CUSTOM_ROWS : 1;
   const layers = Math.min((await check(dev, [0x11]))[1], LAYERS);
-  const keymap = [];
-  for (let l = 0; l < layers; l++) {
-    keymap.push([]);
-    for (let i = 0; i < rows * COLS; i++) {
-      const r = await check(dev, [0x04, l, i >> 3, i & 7]);
-      keymap[l].push(r[4] << 8 | r[5]);
-    }
-  }
+  const keymap = await readKeymap(dev, layers, rows);
   const macroCount = (await check(dev, [0x0C]))[1];
   const s = await check(dev, [0x0D]);
   const macroSize = s[1] << 8 | s[2];
-  const buf = [];
+  const buf = []; let zeros = 0;
   for (let off = 0; off < macroSize; off += CHUNK) {
     const n = Math.min(CHUNK, macroSize - off);
     const r = await check(dev, [0x0E, off >> 8, off & 0xFF, n]);
-    buf.push(...r.slice(4, 4 + n));
-    if (buf.filter(b => b === 0).length >= macroCount) break;
+    const part = r.slice(4, 4 + n);
+    buf.push(...part); zeros += part.filter(b => b === 0).length;
+    if (zeros >= macroCount) break;
   }
   return { protocol, layers, rows, custom, keymap, macroCount, macroSize, macros: decodeMacros(buf, macroCount) };
 }
+
+// Whole keymap in 28-byte reports (0x12 / 0x13). Byte offset = ((layer*rows + row)*8 + col)*2, codes big-endian.
+export async function readKeymap(dev, layers, rows) {
+  const size = layers * rows * COLS * 2, b = [];
+  for (let off = 0; off < size; off += CHUNK) {
+    const n = Math.min(CHUNK, size - off);
+    b.push(...(await check(dev, [0x12, off >> 8, off & 0xFF, n])).slice(4, 4 + n));
+  }
+  return Array.from({ length: layers }, (_, l) => Array.from({ length: rows * COLS }, (_, i) => b[(l * rows * COLS + i) * 2] << 8 | b[(l * rows * COLS + i) * 2 + 1]));
+}
+export async function writeKeymap(dev, keymap) {
+  const b = keymap.flat().flatMap(c => [c >> 8, c & 0xFF]);
+  for (let off = 0; off < b.length; off += CHUNK) {
+    const part = b.slice(off, off + CHUNK);
+    await check(dev, [0x13, off >> 8, off & 0xFF, part.length, ...part]);
+  }
+}
+
+// A selection (row*8+col) from a bigger device does not exist on a smaller one.
+export const clampSel = (sel, rows) => sel >= rows * COLS ? 0 : sel;
 
 export const writeKey = (dev, layer, row, col, code) => check(dev, [0x05, layer, row, col, code >> 8, code & 0xFF]);
 
@@ -343,12 +386,12 @@ export const decodeValue = (it, b) => valueSize(it) === 2 ? b[0] << 8 | b[1] : b
 export const menuItems = menus => menus.flatMap(m => m.content.flatMap(s => s.content));
 
 export async function readItem(dev, it) {
-  const [, ch, id, ...extra] = [0, ...it.content];
+  const [, ch, id, ...extra] = it.content; // [name, channel, value id, ...index bytes]
   const r = await check(dev, [0x08, ch, id, ...extra]);
   return decodeValue(it, r.slice(3 + extra.length));
 }
 export async function writeItem(dev, it, n) {
-  const [, ch, id, ...extra] = [0, ...it.content];
+  const [, ch, id, ...extra] = it.content; // [name, channel, value id, ...index bytes]
   await check(dev, [0x07, ch, id, ...extra, ...encodeValue(it, n)]);
   await check(dev, [0x09, ch, id]);
 }
@@ -363,12 +406,12 @@ export function showIf(expr, vals) {
 }
 
 // Flat key codes saved by "Save backup" -> writes [layer,row,col,code] that fit this device.
-// Custom user codes (0x7E00-0x7EFF) mean different things on stock, so they are skipped across firmware kinds.
+// Custom user codes (0x7E00-0x7EFF) and tap dances (0x57xx) mean different things on stock, so they are skipped across firmware kinds.
 export function restorePlan(b, rows, layers) {
   const plan = [];
   const flat = b.codes ?? b.layers.map(l => l.map(k => typeof k === 'number' ? k : parseKeycode(k)));
   flat.slice(0, layers).forEach((l, li) => l.slice(0, rows * COLS).forEach((code, i) => {
-    if (b.custom !== undefined && b.custom !== rows > 1 && code >= 0x7E00 && code < 0x7F00) return;
+    if (b.custom !== undefined && b.custom !== rows > 1 && (code >= 0x7E00 && code < 0x7F00 || code >= 0x5700 && code < 0x5800)) return;
     plan.push([li, i >> 3, i & 7, code]);
   }));
   return plan;
@@ -379,17 +422,28 @@ export class FakeAPlus {
   constructor({ custom = false } = {}) {
     this.custom = custom;
     this.values = new Map(); // custom settings by "channel,id" (extra bytes are ignored: ponytail, demo only)
-    this.keymap = [
-      custom ? [0xD1, 0xD4, 0xD5, 0x5700, 0xD2, 0xD3, 0x7E1B, 0x5262] : [0xD1, 0xD4, 0xD5, 0x7E45, 0xD2, 0xD3, 0x7E44, 0x5262],
-      [0xD3, 0xD2, 0x7E45, 0xD4, 0xD5, 0xD1, 0x5262, 0x7E44],
-      [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],
-      ...Array.from({ length: 5 }, () => Array(8).fill(1)),
-    ];
-    if (custom) this.keymap = this.keymap.map((l, i) => [...l,
-      ...(i ? Array(16).fill(1) : [0x7E1E, 0x7E41, 0x7E40, 0x7E42, 0x7E1F, 0x7E43, 0x00AE, 0x7E44, 0xD9, 0xDA, 0xDB, 0xDC, 0, 0, 0, 0])]);
+    if (custom) { // what the firmware reports: version 3, every feature built in
+      this.values.set('0,0', [3]);
+      this.values.set('0,130', [2]); // A+ firmware version: shows the drag scroll toggle
+      [235, 236, 237, 238, 239, 240, 242, 243, 244, 245, 246].forEach(id => this.values.set('0,' + id, [1]));
+    }
+    this.keymap = this.defaults();
     this.macro = new Uint8Array(3907);
     this.pressed = 0;
   }
+  // Layer 1 is the left-hand copy on stock only. Custom firmware mirrors every layer itself, so its layer 1 is transparent.
+  defaults() {
+    const km = [
+      this.custom ? [0xD1, 0xD4, 0xD5, 0x5700, 0xD2, 0xD3, 0x7E1B, 0x5262] : [0xD1, 0xD4, 0xD5, 0x7E45, 0xD2, 0xD3, 0x7E44, 0x5262],
+      this.custom ? Array(8).fill(1) : [0xD3, 0xD2, 0x7E45, 0xD4, 0xD5, 0xD1, 0x5262, 0x7E44],
+      [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],
+      ...Array.from({ length: 5 }, () => Array(8).fill(1)),
+    ];
+    return !this.custom ? km : km.map((l, i) => [...l,
+      ...(i ? Array(16).fill(1) : [0x7E1E, 0x7E41, 0x7E40, 0x7E42, 0x7E1F, 0x7E43, 0x00AE, 0x7E44, 0xD9, 0xDA, 0xDB, 0xDC, 0, 0, 0, 0])]);
+  }
+  // keymap byte n (as in 0x12/0x13): which layer, key index and half of the code
+  at(n) { const per = this.keymap[0].length * 2; return [this.keymap[n / per | 0], n % per >> 1, !(n & 1)]; }
   async cmd(req) {
     const r = new Uint8Array(32); r.set(req);
     const [id, a, b, c] = req;
@@ -398,11 +452,16 @@ export class FakeAPlus {
       case 0x02: if (a === 3) { r[2] = 0; r[3] = this.pressed; } break;
       case 0x04: r[4] = this.keymap[a][b * 8 + c] >> 8; r[5] = this.keymap[a][b * 8 + c] & 0xFF; break;
       case 0x05: this.keymap[a][b * 8 + c] = req[4] << 8 | req[5]; break;
+      case 0x06: this.keymap = this.defaults(); break;
+      case 0x0B: if (!this.custom) r[0] = 0xFF; break; // stock QMK has no bootloader command; custom firmware replies, then jumps
       case 0x0C: r[1] = 16; break;
       case 0x0D: r[1] = this.macro.length >> 8; r[2] = this.macro.length & 0xFF; break;
       case 0x0E: r.set(this.macro.slice(a << 8 | b, (a << 8 | b) + c), 4); break;
       case 0x0F: this.macro.set(req.slice(4, 4 + c), a << 8 | b); break;
+      case 0x10: this.macro.fill(0); break;
       case 0x11: r[1] = 8; break;
+      case 0x12: for (let k = 0; k < c; k++) { const [l, i, hi] = this.at((a << 8 | b) + k); r[4 + k] = hi ? l[i] >> 8 : l[i] & 0xFF; } break;
+      case 0x13: for (let k = 0; k < c; k++) { const [l, i, hi] = this.at((a << 8 | b) + k); l[i] = hi ? req[4 + k] << 8 | l[i] & 0xFF : l[i] & 0xFF00 | req[4 + k]; } break;
       case 0x07: case 0x08: case 0x09: {
         if (!this.custom) { r[0] = 0xFF; break; }
         const key = a + ',' + b;
@@ -411,7 +470,6 @@ export class FakeAPlus {
         if (id === 0x08) r.set(this.values.get(key) ?? [], 3); // get: value is stored from index 3 on
         break;
       }
-      case 0x06: case 0x10: case 0x0B: break;
       default: r[0] = 0xFF;
     }
     return r;

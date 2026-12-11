@@ -7,14 +7,16 @@
  *   row 2, cols 0-3: left knob up, left knob down, right knob up, right knob down
  * So knob turns and flicks are per-layer keymap entries that Via and the A+ page can edit.
  * A knob key set to a wheel keycode (MS_WHLU/D/L/R) scrolls smoothly instead of ticking.
+ * Left-hand mode is QMK swap-hands: every layer, flick and knob is mirrored left to right.
  */
 #include QMK_KEYBOARD_H
 #include "keymap_introspection.h"
 #include "rgblight.h"
 #include "../../../common/tmag5273wheel.h"
 #include "pointing_device_gestures.h"
+#include "raw_hid.h"
 
-enum layers { _RIGHT, _LEFT, _CONTROL };
+enum layers { _BASE, _L1, _CONTROL };
 #define _FNA _CONTROL // plodah aliases refer to these
 #define _FNB _CONTROL
 
@@ -70,14 +72,11 @@ enum { TD_DRAGSCROLL };
 // LAYOUT order: TLL, TL, TR, TRR, BL, BR, knob-left button, knob-right button,
 //               flicks E SE S SW W NW N NE, knobs L-up L-down R-up R-down.
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
-    [_RIGHT] = LAYOUT_A(
+    [_BASE] = LAYOUT_A(
         MS_BTN4, MS_BTN5, P_DRGTD, MS_BTN2, MS_BTN1, MS_BTN3, AP_FLICK, TG(_CONTROL),
         FLICKS_DEFAULT,
         MS_WHLU, MS_WHLD, MS_WHLL, MS_WHLR),
-    [_LEFT] = LAYOUT_A(
-        MS_BTN2, P_DRGTD, MS_BTN4, MS_BTN5, MS_BTN3, MS_BTN1, TG(_CONTROL), AP_FLICK,
-        FLICKS_DEFAULT,
-        MS_WHLL, MS_WHLR, MS_WHLU, MS_WHLD),
+    [_L1] = LAYOUT_A(_______, _______, _______, _______, _______, _______, _______, _______, FLICKS_NONE, KNOBS_NONE),
     [_CONTROL] = LAYOUT_A(
         KB_DPI_CONFIG, AP_LED, P_SNTGA, KC_MPLY, AP_HAND, P_DRGTG, TG(_CONTROL), TG(_CONTROL),
         FLICKS_NONE,
@@ -87,6 +86,14 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     [5] = LAYOUT_A(_______, _______, _______, _______, _______, _______, _______, _______, FLICKS_NONE, KNOBS_NONE),
     [6] = LAYOUT_A(_______, _______, _______, _______, _______, _______, _______, _______, FLICKS_NONE, KNOBS_NONE),
     [7] = LAYOUT_A(_______, _______, _______, _______, _______, _______, _______, _______, FLICKS_NONE, KNOBS_NONE),
+};
+
+// Left-hand mirror ({col, row} each). Row 0: BL<->BR, TLL<->TRR, TL<->TR, knob buttons.
+// Row 1 flicks E SE S SW W NW N NE: E<->W, SE<->SW, NE<->NW. Row 2: left knob <-> right knob.
+const keypos_t PROGMEM hand_swap_config[MATRIX_ROWS][MATRIX_COLS] = {
+    {{5, 0}, {4, 0}, {3, 0}, {2, 0}, {1, 0}, {0, 0}, {7, 0}, {6, 0}},
+    {{4, 1}, {3, 1}, {2, 1}, {1, 1}, {0, 1}, {7, 1}, {6, 1}, {5, 1}},
+    {{2, 2}, {3, 2}, {0, 2}, {1, 2}, {4, 2}, {5, 2}, {6, 2}, {7, 2}},
 };
 
 // drashna's gesture module wants this array; our trigger override ignores it.
@@ -121,7 +128,9 @@ void leds_refresh(void) {
     rgblight_set_layer_state(LED_LAYER, true); // flags a redraw with the new colours
 }
 
+static bool layer_changed;
 layer_state_t layer_state_set_user(layer_state_t state) {
+    layer_changed = true; // pointing task re-checks "drag scroll on layer A/B" once the state is applied
     set_seg(led_layer_seg, MIN(get_highest_layer(state), 7));
     rgblight_set_layer_state(LED_LAYER, true);
     return state;
@@ -142,9 +151,10 @@ typedef struct PACKED {
     bool     invert_l;
     bool     invert_r;
     uint16_t flick_threshold; // ball movement needed to register a flick
+    bool     drag_lines;      // drag scroll in whole notches instead of smooth
 } aplus_config_t;
 _Static_assert(sizeof(via_ploopystuff_config) <= APLUS_EE_OFFSET, "plodah block overlaps A+ block");
-_Static_assert(APLUS_EE_OFFSET + sizeof(aplus_config_t) <= EECONFIG_USER_DATA_SIZE, "A+ block too big");
+_Static_assert(APLUS_EE_OFFSET + sizeof(aplus_config_t) <= APLUS_DYN_OFFSET, "A+ block overlaps tap dance block");
 
 static aplus_config_t ap;
 
@@ -160,8 +170,9 @@ enum {
     id_ap_invert_r,
     id_ap_flick_threshold,
     id_ap_version, // 130, read-only
+    id_ap_drag_lines,
 };
-#define APLUS_FW_VERSION 1
+#define APLUS_FW_VERSION 2
 
 static void ap_save(void) {
     eeconfig_update_user_datablock(&ap, APLUS_EE_OFFSET, sizeof(ap));
@@ -173,6 +184,7 @@ void eeconfig_init_aplus(void) {
         .div_v = TMAG5273_VERTICAL_WHEEL_SPEED_DIV, .div_h = TMAG5273_HORIZONAL_WHEEL_SPEED_DIV,
         .lowres_tick = TMAG5273_LOWRES_TICK_SIZE, .key_tick = 240,
         .invert_l = false, .invert_r = false, .flick_threshold = POINTING_DEVICE_GESTURES_THRESHOLD,
+        .drag_lines = false,
     };
     // Stock A+ drag scroll speed (divisor 1.0 across, 0.3 down) in plodah's quarter units.
     ploopyvia_config.dragscroll_divisor_h = 4;
@@ -193,7 +205,7 @@ void aplus_via_set(uint8_t id, uint8_t *d) {
     switch (id) {
         case id_ap_left_handed:
             ap.left_handed = d[0];
-            if (ap.left_handed) layer_on(_LEFT); else layer_off(_LEFT);
+            if (ap.left_handed) swap_hands_on(); else swap_hands_off();
             break;
         case id_ap_led_brightness: ap.led_brightness = MIN(d[0], 4); ap_apply_led(); break;
         case id_ap_hires: ap.hires = MIN(d[0], 2); break;
@@ -203,6 +215,7 @@ void aplus_via_set(uint8_t id, uint8_t *d) {
         case id_ap_key_tick: ap.key_tick = MAX(u16(d), 16); break;
         case id_ap_invert_l: ap.invert_l = d[0]; break;
         case id_ap_invert_r: ap.invert_r = d[0]; break;
+        case id_ap_drag_lines: ap.drag_lines = d[0]; break;
         case id_ap_flick_threshold:
             ap.flick_threshold = MAX(u16(d), 5);
             pointing_device_gestures_set_threshold(ap.flick_threshold);
@@ -224,6 +237,7 @@ void aplus_via_get(uint8_t id, uint8_t *d) {
         case id_ap_key_tick: put16(d, ap.key_tick); break;
         case id_ap_invert_l: d[0] = ap.invert_l; break;
         case id_ap_invert_r: d[0] = ap.invert_r; break;
+        case id_ap_drag_lines: d[0] = ap.drag_lines; break;
         case id_ap_flick_threshold: put16(d, ap.flick_threshold); break;
         case id_ap_version: d[0] = APLUS_FW_VERSION; break;
         case 0: d[0] = VIA_FIRMWARE_VERSION; break; // plodah's menus read this as id_firmware_version
@@ -239,6 +253,10 @@ static void tap_virtual(uint8_t row, uint8_t col) {
 
 static uint16_t virtual_keycode(uint8_t row, uint8_t col) {
     keypos_t pos = {.row = row, .col = col};
+    if (is_swap_hands_on()) {
+        pos.row = pgm_read_byte(&hand_swap_config[row][col].row);
+        pos.col = pgm_read_byte(&hand_swap_config[row][col].col);
+    }
     return keymap_key_to_keycode(layer_switch_get_layer(pos), pos);
 }
 
@@ -248,6 +266,15 @@ void pointing_device_gestures_trigger(uint8_t direction) {
 }
 
 /* ---------- Keys ---------- */
+
+// Windows and Linux use the descriptor's x120 hi-res multiplier, so one notch is 120 units there.
+static bool host_hires(void) {
+    os_variant_t os = detected_host_os();
+    return os == OS_WINDOWS || os == OS_LINUX;
+}
+static int16_t notch(void) { return host_hires() ? POINTING_DEVICE_HIRES_SCROLL_MULTIPLIER : 1; }
+static report_mouse_t wheel_pending; // wheel keys on buttons and flicks, sent with the next report
+static void add_scroll(report_mouse_t *r, uint16_t kc, int16_t amount);
 
 static void tap_os(uint16_t mac, uint16_t other) {
     tap_code16(detected_host_os() == OS_MACOS || detected_host_os() == OS_IOS ? mac : other);
@@ -283,6 +310,14 @@ bool process_record_aplus(uint16_t keycode, keyrecord_t *record) {
                 os_variant_t os = detected_host_os();
                 tap_code16(os == OS_WINDOWS ? LCG(arrow) : os == OS_LINUX ? LCA(arrow) : LCTL(arrow));
             }
+            return false;
+        case MS_WHLU:
+        case MS_WHLD:
+        case MS_WHLL:
+        case MS_WHLR:
+            // QMK mousekeys sends 1 unit, which is 1/120 notch on Windows. Send one real notch per press.
+            // ponytail: no repeat while held; use a knob for continuous scrolling.
+            if (down) add_scroll(&wheel_pending, keycode, notch());
             return false;
         case OS_COPY: if (down) tap_os(G(KC_C), C(KC_C)); return false;
         case OS_PASTE: if (down) tap_os(G(KC_V), C(KC_V)); return false;
@@ -320,6 +355,7 @@ static void add_scroll(report_mouse_t *r, uint16_t kc, int16_t amount) {
 static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
     wheel_t *wh = &wheels[w];
     uint16_t raw = tmag5273_get_angle(wh->addr);
+    if (raw >= TMAG5273_MAX_SENSOR_VALUE) return; // failed I2C read leaves junk
     int16_t dz = calculate_deadzone_distance(raw, &wh->deadzone_center);
     int16_t delta = calculate_wheel_delta(raw, wh->position);
     wh->position = raw;
@@ -344,8 +380,7 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
     if ((wh->tick_acc > 0) != (delta > 0)) wh->tick_acc = 0;
 
     if (is_wheel_kc(kc)) {
-        os_variant_t os = detected_host_os();
-        bool smooth = ap.hires == 1 || (ap.hires == 0 && (os == OS_WINDOWS || os == OS_LINUX));
+        bool smooth = ap.hires == 1 || (ap.hires == 0 && host_hires());
         if (smooth) {
             if (dz > TMAG5273_WHEEL_DEADZONE - 10 || dz < -TMAG5273_WHEEL_DEADZONE + 10) {
                 bool vertical = kc == MS_WHLU || kc == MS_WHLD;
@@ -357,20 +392,39 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
         } else {
             wh->tick_acc += delta;
             if (abs(wh->tick_acc) > ap.lowres_tick) {
-                add_scroll(r, kc, 1);
+                add_scroll(r, kc, notch());
                 wh->tick_acc = 0;
             }
         }
         return;
     }
     wh->tick_acc += delta;
-    while (abs(wh->tick_acc) >= ap.key_tick) {
+    for (uint8_t n = 0; abs(wh->tick_acc) >= ap.key_tick; n++) {
+        if (n == 4) { wh->tick_acc = 0; break; } // a jump this big is a glitch, not a turn
         tap_virtual(2, col);
         wh->tick_acc += delta > 0 ? -(int32_t)ap.key_tick : ap.key_tick;
     }
 }
 
+// Drag scroll output in whole notches (Windows/Linux; elsewhere one unit already is a line).
+static void drag_to_lines(report_mouse_t *r) {
+    static int32_t acc_v, acc_h;
+    if (!ap.drag_lines || !host_hires()) { acc_v = acc_h = 0; return; }
+    int16_t n = notch();
+    acc_v += r->v; r->v = acc_v / n * n; acc_v -= r->v;
+    acc_h += r->h; r->h = acc_h / n * n; acc_h -= r->h;
+}
+
 report_mouse_t pointing_device_task_aplus(report_mouse_t r) {
+    // Runs after drag scroll, so r.h/r.v hold only drag scroll here.
+    drag_to_lines(&r);
+    r.v += wheel_pending.v;
+    r.h += wheel_pending.h;
+    wheel_pending.v = wheel_pending.h = 0;
+    if (layer_changed) {
+        layer_changed = false;
+        led_update_better_dragscroll(host_keyboard_led_state());
+    }
     uint32_t elapsed = timer_elapsed32(last_read);
     if (elapsed > 10) {
         last_read = timer_read32();
@@ -411,7 +465,7 @@ void keyboard_post_init_aplus(void) {
     ap.lowres_tick = MAX(ap.lowres_tick, 16);
     ap.led_brightness = MIN(ap.led_brightness, 4);
     ap.flick_threshold = MAX(ap.flick_threshold, 5);
-    if (ap.left_handed) layer_on(_LEFT);
+    if (ap.left_handed) swap_hands_on();
     pointing_device_gestures_set_threshold(ap.flick_threshold);
     dyn_init();
 
@@ -420,4 +474,14 @@ void keyboard_post_init_aplus(void) {
     rgblight_mode_noeeprom(RGBLIGHT_MODE_STATIC_LIGHT);
     ap_apply_led();
     leds_refresh();
+}
+
+/* ---------- Via: restart into the RP2040 bootloader (the page's Flash tab, command 0x0B) ---------- */
+
+bool via_command_kb(uint8_t *data, uint8_t length) {
+    if (data[0] != id_bootloader_jump) return false;
+    raw_hid_send(data, length); // reply first so the page knows it worked
+    wait_ms(100);
+    reset_keyboard();
+    return true;
 }

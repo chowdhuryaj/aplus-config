@@ -27,6 +27,18 @@ def prune(items):
 
 menus = prune(src['menus'])
 
+# Jiggler is not built: drop its wiggle action (option value 2).
+def drop_jiggler(x):
+    if isinstance(x, dict):
+        if 'options' in x:
+            x['options'] = [o for o in x['options'] if not (isinstance(o, list) and 'Jiggler' in str(o[0]))]
+        for v in x.values():
+            drop_jiggler(v)
+    elif isinstance(x, list):
+        for v in x:
+            drop_jiggler(v)
+drop_jiggler(menus)
+
 # Drag scroll divisors: add the A+'s fast steps (stored in quarters).
 for m in menus:
     for sec in m['content']:
@@ -42,12 +54,12 @@ def t(label, name, vid):
 
 menus.insert(0, {'label': 'A+', 'content': [
     {'label': 'Hand and lights', 'content': [
-        t('Left-hand mode (layer 1 on top)', 'id_ap_left_handed', 120),
+        t('Left-hand mode (mirror every layer)', 'id_ap_left_handed', 120),
         r('LED brightness', 'id_ap_led_brightness', 121, 0, 4),
     ]},
     {'label': 'Knobs', 'content': [
         {'label': 'Smooth scrolling', 'type': 'dropdown', 'content': ['id_ap_hires', 0, 122],
-         'options': [['Auto (Windows, Linux)', 0], ['Always', 1], ['Never (notches)', 2]]},
+         'options': [['Auto (Windows, Linux)', 0], ['Always', 1], ['Never (line by line)', 2]]},
         r('Smooth speed, vertical (higher = slower)', 'id_ap_div_v', 123, 1, 32),
         r('Smooth speed, horizontal (higher = slower)', 'id_ap_div_h', 124, 1, 32),
         r('Notch size when not smooth (5760 = 1 turn)', 'id_ap_lowres_tick', 125, 60, 2880),
@@ -55,8 +67,14 @@ menus.insert(0, {'label': 'A+', 'content': [
         t('Reverse left knob', 'id_ap_invert_l', 127),
         t('Reverse right knob', 'id_ap_invert_r', 128),
     ]},
+    {'label': 'Drag scroll', 'content': [
+        dict(t('Line by line (off = smooth on Windows, Linux)', 'id_ap_drag_lines', 131), showIf='{id_ap_version} >= 2'),
+    ]},
     {'label': 'Flick gestures', 'content': [
         r('Flick distance (higher = longer flick)', 'id_ap_flick_threshold', 129, 10, 1000),
+    ]},
+    {'label': 'About', 'content': [
+        r('A+ firmware version (info only)', 'id_ap_version', 130, 0, 255),
     ]},
 ]})
 
@@ -81,9 +99,10 @@ lights = [{'label': 'Colours', 'content': [
     {'label': n, 'type': 'color', 'content': [f'id_ap_col{i}', 0, 143, i]} for i, n in enumerate(colour_names)]}]
 menus[1:1] = [{'label': 'Tap dance', 'content': td}, {'label': 'Combos', 'content': combos}, {'label': 'Lighting', 'content': lights}]
 
-custom = src['customKeycodes'] + [
+custom = [dict(c, title='(unused)', shortName='-') if 'Jiggler' in c.get('title', c['name']) or 'Jiggler' in c['name']
+          else c for c in src['customKeycodes']] + [
     {'name': 'AP_FLICK', 'title': 'Hold, then flick the ball', 'shortName': 'Flick'},
-    {'name': 'AP_HAND', 'title': 'Swap right/left-hand mode', 'shortName': 'Hand'},
+    {'name': 'AP_HAND', 'title': 'Swap right/left-hand mode (mirrors every layer)', 'shortName': 'Hand'},
     {'name': 'AP_LED', 'title': 'LED brightness step', 'shortName': 'LED'},
     {'name': 'OS_DESK_NEXT', 'title': 'Next desktop (OS aware)', 'shortName': 'Desk>'},
     {'name': 'OS_DESK_PREV', 'title': 'Previous desktop (OS aware)', 'shortName': '<Desk'},
@@ -108,5 +127,5 @@ out = {
     'matrix': {'rows': 3, 'cols': 8}, 'customKeycodes': custom,
     'layouts': {'keymap': keymap}, 'menus': menus,
 }
-json.dump(out, open(here / 'aplus-viam.json', 'w'), indent=1)
+json.dump(out, open(here / 'aplus-viam.json', 'w'), separators=(',', ':'))
 print('wrote', here / 'aplus-viam.json', len(json.dumps(out)), 'bytes')

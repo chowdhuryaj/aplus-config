@@ -90,6 +90,12 @@ for (const [it, n] of [[tog, 1], [rng1, 77], [rng2, 513], [dd2, 300], [dd1, 20],
   assert.equal(await v.readItem(cdev, it), n, it.content[0]);
 }
 assert.equal(await v.readItem(cdev, { type: 'toggle', content: ['id_none', 0, 99] }), 0);
+{ // request bytes: [cmd, channel, value id, index bytes..., value]
+  const sent = []; const spy = { cmd: async r => { sent.push([...r]); return cdev.cmd(r); } };
+  await v.writeItem(spy, { type: 'range', options: [0, 255], content: ['id_x', 0, 130, 7] }, 5);
+  assert.deepEqual(sent[0].slice(0, 5), [0x07, 0, 130, 7, 5]);
+  assert.deepEqual(sent[1], [0x09, 0, 130]);
+}
 await assert.rejects(v.readItem(dev, tog)); // stock refuses custom get
 assert.equal(v.menuItems([{ content: [{ content: [tog, rng1] }, { content: [kc] }] }]).length, 3);
 
@@ -117,4 +123,66 @@ assert.equal(v.restorePlan(stockBackup, 3, 0).length, 0);
 assert.equal(v.parseKeycode('TD(3)'), 0x5703);
 assert.equal(v.nameOf(0x5703), 'TD(3)');
 assert.equal(v.labelOf(0x5703), 'Tap dance 3');
+
+// m13: {{ and }} type literal braces, and survive a round trip
+assert.deepEqual(v.macroToBytes('{{a}}'), [0x7B, 0x61, 0x7D]);
+assert.deepEqual(v.macroToBytes('if (x) {{ y }}'), [...'if (x) { y }'].map(ch => ch.charCodeAt(0)));
+assert.equal(v.bytesToMacro(v.macroToBytes('{{a}}{KC_B}')), '{{a}}{KC_B}');
+assert.equal(v.bytesToMacro(v.macroToBytes('}}')), '}}');
+
+// o1: bulk keymap (0x12/0x13) matches per-key reads and round trips, stock and custom
+for (const [fake, rows] of [[new v.FakeAPlus(), 1], [new v.FakeAPlus({ custom: true }), 3]]) {
+  const km = await v.readKeymap(fake, 8, rows);
+  assert.equal(km.length, 8);
+  assert.equal(km[0].length, rows * 8);
+  for (const [l, i] of [[0, 3], [1, rows * 8 - 1], [7, 5]])
+    assert.equal(km[l][i], (r => r[4] << 8 | r[5])(await v.check(fake, [0x04, l, i >> 3, i & 7])));
+  km[2][rows * 8 - 1] = 0x1234; km[7][0] = 0xABCD; km[0][1] = 0x0106;
+  await v.writeKeymap(fake, km);
+  assert.deepEqual(await v.readKeymap(fake, 8, rows), km);
+  assert.equal((await v.check(fake, [0x04, 7, 0, 0]))[5], 0xCD);
+  assert.equal((await v.readDevice(fake)).keymap[2][rows * 8 - 1], 0x1234);
+}
+assert.equal(new v.FakeAPlus({ custom: true }).keymap[1].every(c => c === 1), true); // custom layer 1: transparent
+
+// m2: replies must echo the command id (or 0xFF); stale ones are dropped
+const hid = { sent: [], sendReport: async (_, b) => { hid.sent.push(b[0]); }, oninputreport: null };
+const hd = new v.HidDev(hid);
+const report = (...b) => hid.oninputreport({ data: new DataView(Uint8Array.from([...b, ...Array(32 - b.length).fill(0)]).buffer) });
+let p = hd.cmd([0x04, 0, 0, 0]);
+await new Promise(r => setTimeout(r, 0));
+report(0x10, 1, 2); report(0x06, 3); report(0x04, 0, 0, 0, 0xAA); // late 0x10 and 0x06 echoes first
+assert.equal((await p)[4], 0xAA);
+p = hd.cmd([0x04, 0, 0, 1]); await new Promise(r => setTimeout(r, 0));
+report(0xFF);
+assert.equal((await p)[0], 0xFF);
+p = hd.cmd([0x0B]); await new Promise(r => setTimeout(r, 0));
+report(0x0B);
+assert.equal((await p)[0], 0x0B);
+report(0x0B); // no pending command: ignored without error
+
+// m3: a flick/knob selection does not exist on a stock (1 row) device
+assert.equal(v.clampSel(11, 1), 0);
+assert.equal(v.clampSel(7, 1), 7);
+assert.equal(v.clampSel(11, 3), 11);
+
+// m6: custom backup restored on stock drops TD() as well as 0x7Exx user keys; same firmware keeps them
+assert.deepEqual(v.restorePlan({ codes: [[0x5700, 0x5703, 0xD1, 0, 0, 0, 0, 0]], custom: true }, 1, 8).map(p => p[3]), [0xD1, 0, 0, 0, 0, 0]);
+assert.equal(v.restorePlan({ codes: [[0x5700, 0xD1]], custom: true }, 3, 8).length, 2);
+
+// m12 import aliases, m18 jiggler skipped with stable indexes, M1 fake bootloader reply
+assert.equal(v.parseKeycode('KC_MS_BTN1'), 0xD1);
+assert.equal(v.parseKeycode('KC_MS_WH_UP'), 0xD9);
+assert.equal(v.parseKeycode('KC_MS_ACCEL2'), 0xDF);
+assert.equal(v.parseKeycode('KC_MS_RIGHT'), 0xD0);
+assert.equal(v.parseKeycode('CUSTOM(27)'), 0x7E1B);
+v.useFirmware(true, [{ name: 'A' }, { name: 'Mouse Jiggler Toggle' }, { name: 'C' }]);
+assert.equal(v.nameOf(0x7E02), 'C');
+assert.throws(() => v.parseKeycode('Mouse Jiggler Toggle'));
+v.useFirmware(false);
+await assert.rejects(v.check(new v.FakeAPlus(), [0x0B]), { refused: true });
+assert.equal((await v.check(new v.FakeAPlus({ custom: true }), [0x0B]))[0], 0x0B);
+const rf = new v.FakeAPlus(); await v.writeKey(rf, 0, 0, 0, 4); await v.check(rf, [0x06]);
+assert.equal((await v.readDevice(rf)).keymap[0][0], 0xD1); // 0x06 resets the keymap
+
 console.log('ok');

@@ -7,13 +7,13 @@
 
   report_mouse_t pointing_device_task_aplus(report_mouse_t mouse_report);
   report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
-        mouse_report = pointing_device_task_aplus(mouse_report);
         #if defined(BETTER_DRAGSCROLL)
             #if defined(PLOOPY_MSGESTURE_ENABLE)
                 pointing_device_task_mouse_gesture(mouse_report);
             #endif // defined(PLOOPY_MSGESTURE_ENABLE)
             mouse_report = pointing_device_task_better_dragscroll(mouse_report);
         #endif
-        return mouse_report;
+        // A+ last: drag scroll assigns h/v, the knobs and wheel keys add to them.
+        return pointing_device_task_aplus(mouse_report);
   }
 #endif // BETTER_DRAGSCROLL (all)

@@ -36,7 +36,7 @@ static void kc_up(uint16_t kc) {
 static void td_finished(tap_dance_state_t *s, void *ud) {
     uint8_t  i = (uintptr_t)ud;
     ap_td_t *t = &dyn.td[i];
-    bool     held = s->pressed && !s->interrupted;
+    bool     held = s->pressed; // hold wins even if another button interrupts
     uint16_t kc = KC_NO;
     if (s->count == 1) {
         kc = held && t->hold ? t->hold : t->tap;
@@ -82,36 +82,41 @@ uint16_t get_tapping_term(uint16_t keycode, keyrecord_t *record) {
 
 static uint16_t combo_keys[AP_COMBO_COUNT][AP_COMBO_KEYS + 1];
 static combo_t  combos[AP_COMBO_COUNT];
-static uint8_t  combo_n;
 
-// Only complete combos (2+ keys and an output) go live, packed at the front.
+// Fixed slots: slot i is always combos[i], so QMK's buffered indexes never move.
+// An incomplete slot (under 2 keys or no output) gets an empty key list and never matches.
 static void combos_rebuild(void) {
-    combo_n = 0;
     for (uint8_t i = 0; i < AP_COMBO_COUNT; i++) {
         uint8_t k = 0;
         for (uint8_t j = 0; j < AP_COMBO_KEYS; j++)
-            if (dyn.combo[i].keys[j]) combo_keys[combo_n][k++] = dyn.combo[i].keys[j];
-        if (k < 2 || !dyn.combo[i].out) continue;
-        combo_keys[combo_n][k] = COMBO_END;
-        combos[combo_n]        = (combo_t){.keys = combo_keys[combo_n], .keycode = dyn.combo[i].out};
-        combo_n++;
+            if (dyn.combo[i].keys[j]) combo_keys[i][k++] = dyn.combo[i].keys[j];
+        if (k < 2 || !dyn.combo[i].out) k = 0;
+        combo_keys[i][k] = COMBO_END;
+        combos[i]        = (combo_t){.keys = combo_keys[i], .keycode = k ? dyn.combo[i].out : KC_NO};
     }
 }
 
+static deferred_token rebuild_token = INVALID_DEFERRED_TOKEN;
 static uint32_t combos_rebuild_when_idle(uint32_t t, void *arg) {
     for (uint8_t r = 0; r < MATRIX_ROWS; r++)
         if (matrix_get_row(r)) return 200; // a button is down: try again shortly
     combos_rebuild();
+    rebuild_token = INVALID_DEFERRED_TOKEN;
     return 0;
+}
+// One executor for a burst of combo writes, so a restore cannot use up QMK's 8 slots.
+static void combos_rebuild_later(void) {
+    if (rebuild_token == INVALID_DEFERRED_TOKEN || !extend_deferred_exec(rebuild_token, 50))
+        rebuild_token = defer_exec(50, combos_rebuild_when_idle, NULL);
 }
 
 uint16_t combo_count(void) {
-    return combo_count_raw() + combo_n;
+    return combo_count_raw() + AP_COMBO_COUNT;
 }
 combo_t *combo_get(uint16_t i) {
     uint16_t raw = combo_count_raw();
     if (i < raw) return combo_get_raw(i);
-    return i - raw < combo_n ? &combos[i - raw] : NULL;
+    return &combos[MIN(i - raw, AP_COMBO_COUNT - 1)]; // never NULL
 }
 uint16_t get_combo_term(uint16_t index, combo_t *combo) {
     return index >= combo_count_raw() ? dyn.combo_term : COMBO_TERM;
@@ -157,21 +162,26 @@ static uint16_t *dyn_field(uint8_t id, uint8_t *d) {
 }
 
 bool dyn_via_set(uint8_t id, uint8_t *d) {
+    void *f;
     if (id == id_ap_colour) { // d = [index, hue, sat]
         if (d[0] >= 10) return false;
+        f = dyn.colour[d[0]];
         dyn.colour[d[0]][0] = d[1];
         dyn.colour[d[0]][1] = d[2];
         leds_refresh();
     } else if (id == id_ap_combo_term) {
+        f = &dyn.combo_term;
         dyn.combo_term = d[0] << 8 | d[1];
     } else {
-        uint16_t *f = dyn_field(id, d);
-        if (!f) return false;
-        *f = d[2] << 8 | d[3];
+        uint16_t *k = dyn_field(id, d);
+        if (!k) return false;
+        f = k;
+        *k = d[2] << 8 | d[3];
     }
     dyn_sanitize();
-    if (id == id_ap_combo) defer_exec(50, combos_rebuild_when_idle, NULL);
-    dyn_save();
+    if (id == id_ap_combo) combos_rebuild_later();
+    // Write only the 2 changed bytes: a full-block write costs ~37 wear-levelling log entries.
+    eeconfig_update_user_datablock(f, APLUS_DYN_OFFSET + ((uint8_t *)f - (uint8_t *)&dyn), 2);
     return true;
 }
 

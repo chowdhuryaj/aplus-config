@@ -105,14 +105,14 @@ ol.steps > li { margin-bottom: 12px; }
     </div>
 
     <div data-page="Layers" class="hidden">
-      <p class="muted small">Layer 0 is the right-hand base. Layer 1 sits on top of it in left-hand mode, so edit both if you switch hands. Layer 2 is the control layer. ▽ falls through to the layer below.</p>
+      <p class="muted small">Layer 0 is the base. Left-hand mode mirrors every layer left to right (buttons, knobs, flicks E↔W), so one layout works in either hand. Layer 2 is the control layer. ▽ falls through to the layer below.</p>
       <div id="layerkeys"></div>
       <h3>Hold for a layer, tap for a key</h3>
       <div class="row"><select id="ltlayer"></select><input type="text" id="ltkey" placeholder="KC_A" size="10"><button id="ltset">Set</button></div>
     </div>
 
     <div data-page="Macros" class="hidden">
-      <p class="muted small">Type text as-is. <code>{KC_A}</code> tap, <code>{KC_LCTL,KC_C}</code> chord, <code>{+KC_LSFT}</code> press, <code>{-KC_LSFT}</code> release, <code>{250}</code> wait 250 ms. Put a macro on a button from Keys → Macros.</p>
+      <p class="muted small">Type text as-is. <code>{KC_A}</code> tap, <code>{KC_LCTL,KC_C}</code> chord, <code>{+KC_LSFT}</code> press, <code>{-KC_LSFT}</code> release, <code>{250}</code> wait 250 ms, <code>{{</code> and <code>}}</code> type a literal <code>{</code> and <code>}</code>. Put a macro on a button from Keys → Macros.</p>
       <div id="macros"></div>
       <div class="row"><button id="savemacros" class="primary">Save macros to A+</button><span id="macrometer" class="muted"></span></div>
     </div>
@@ -129,7 +129,7 @@ ol.steps > li { margin-bottom: 12px; }
 
     <div data-page="Device" class="hidden">
       <h3>Backup</h3>
-      <p class="muted small">Same file format as VIA's Save/Load, so backups move between the two.</p>
+      <p class="muted small">Backups use VIA's save format, and VIA save files can be imported (mouse and custom key names are accepted).</p>
       <div class="row"><button id="export">Save backup file</button><button id="import">Load backup file</button><input type="file" id="file" accept=".json" class="hidden"></div>
       <div id="stockinfo">
       <h3>Settings stored on the A+</h3>
@@ -180,7 +180,7 @@ const el = (tag, props = {}, ...kids) => {
   Object.assign(e.dataset, dataset); e.append(...kids); return e;
 };
 
-let dev = null, data = null, layer = 0, sel = 0, page = 'Keys', group = 'Letters', pollTimer = 0;
+let dev = null, pending = null, data = null, layer = 0, sel = 0, page = 'Keys', group = 'Letters', pollTimer = 0;
 let def = null, vals = new Map(); // custom firmware: VIA definition and current setting values by id
 const BACKUP_KEY = 'aplus-backup-before-flash';
 const DIRS = ['East', 'South-East', 'South', 'South-West', 'West', 'North-West', 'North', 'North-East'];
@@ -192,23 +192,8 @@ const selName = i => i < 8 ? v.BUTTONS[i].label : i < 16 ? 'Flick ' + DIRS[i - 8
 const status = (msg, err) => { $('#status').textContent = msg; $('#status').className = err ? 'err' : ''; };
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { status(e.message, true); } };
 
-// ---- WebHID device: one command at a time, 32-byte reports, raw HID usage page 0xFF60 ----
-class HidDev {
-  constructor(hid) {
-    this.hid = hid; this.q = Promise.resolve();
-    hid.addEventListener('inputreport', e => this.res?.(new Uint8Array(e.data.buffer)));
-  }
-  cmd(bytes) {
-    const p = this.q.then(() => new Promise((ok, bad) => {
-      const t = setTimeout(() => { this.res = null; bad(new Error('No reply from the A+. Replug it and connect again.')); }, 1000);
-      this.res = r => { clearTimeout(t); this.res = null; ok(r); };
-      const b = new Uint8Array(32); b.set(bytes);
-      this.hid.sendReport(0, b).catch(e => { clearTimeout(t); bad(e); });
-    }));
-    this.q = p.catch(() => {});
-    return p;
-  }
-}
+// ---- WebHID device: v.HidDev, raw HID usage page 0xFF60 ----
+const HidDev = v.HidDev;
 
 async function connect() {
   if (!navigator.hid) return status('This browser has no WebHID. Open the page in Chrome or Edge.', true);
@@ -219,9 +204,15 @@ async function connect() {
 }
 
 async function load(d, label) {
-  dev = d; status('Reading…');
-  data = await v.readDevice(dev);
-  await setupFirmware();
+  pending = d; status('Reading…'); // dev and data change only once the read worked; an unplug meanwhile clears pending
+  try {
+    const nd = await v.readDevice(d);
+    if (pending !== d) return;
+    dev = d; data = nd; slot = null; sel = v.clampSel(sel, nd.rows);
+    $('#macros').replaceChildren(); // the editor must show this device's macros
+    await setupFirmware();
+    if (pending !== d) return;
+  } catch (e) { if (pending !== d) return; throw e; }
   if (data.protocol < 12) status(`Firmware speaks VIA protocol ${data.protocol}; key names assume 12 or newer.`, true);
   else status(`${label}. Changes save to the A+ as you make them.`);
   draw(); offerRestore();
@@ -231,7 +222,9 @@ async function setupFirmware() {
   def = null; vals = new Map();
   if (!data.custom) v.useFirmware(false);
   else {
-    try { def = await (await fetch(new URLSearchParams(location.search).get('def') || './firmware/aplus-viam.json')).json(); } catch {}
+    const alt = new URLSearchParams(location.search).get('def'); // same-origin relative paths only
+    const url = alt && !alt.includes(':') && new URL(alt, location.href).origin === location.origin ? alt : './firmware/aplus-viam.json';
+    try { def = await (await fetch(url)).json(); } catch {}
     v.useFirmware(true, def?.customKeycodes || []);
     if (def?.menus) await readSettings();
   }
@@ -247,9 +240,15 @@ async function readSettings() {
     status('Reading settings… ' + vals.size);
     try { vals.set(id, await v.readItem(dev, it)); } catch {}
   }
+  // ids with several items (width depends on a range): read again with the item that is showing
+  for (const it of v.menuItems(def.menus)) if (sharedId(it) && v.showIf(it.showIf, vals)) try { vals.set(it.content[0], await v.readItem(dev, it)); } catch {}
 }
+const sharedId = it => v.menuItems(def.menus).filter(o => o.content[0] === it.content[0]).length > 1;
 
-navigator.hid?.addEventListener('disconnect', () => { if (dev instanceof HidDev) { dev = null; data = null; status('A+ unplugged.', true); draw(); } });
+navigator.hid?.addEventListener('disconnect', e => {
+  if (pending?.hid === e.device) pending = null;
+  if (dev?.hid === e.device) { dev = null; data = null; status('A+ unplugged.', true); draw(); }
+});
 
 // ---- Drawing ----
 const U = 62;
@@ -265,7 +264,7 @@ function draw() {
         className: 'btn' + (c === sel ? ' sel' : ''), dataset: { col: c },
         style: `left:${b.x * U}px;top:${b.y * U}px;width:${b.w * U - 6}px;height:${b.h * U - 6}px`,
         title: code == null ? b.label : v.tipOf(code),
-        onclick: () => { sel = c; draw(); },
+        onclick: () => { sel = c; slot = null; draw(); },
       }, el('b', { textContent: code == null ? '—' : v.labelOf(code) }), el('span', { textContent: b.label }));
     }));
   drawVirtual();
@@ -274,7 +273,7 @@ function draw() {
     `${selName(sel)}, layer ${layer}: ${v.nameOf(code)}  (0x${code.toString(16).toUpperCase().padStart(4, '0')})`;
   $('#stockinfo').classList.toggle('hidden', !!data?.custom);
   $('#pages').replaceChildren(...pageList().map(p =>
-    el('button', { textContent: p, className: p === page ? 'on' : '', onclick: () => { page = p; draw(); } })));
+    el('button', { textContent: p, className: p === page ? 'on' : '', onclick: () => { page = p; slot = null; draw(); } })));
   document.querySelectorAll('[data-page]').forEach(e => e.classList.toggle('hidden', e.dataset.page !== page));
   drawKeys(); drawLayers();
   if (page === 'Macros') drawMacros();
@@ -282,14 +281,15 @@ function draw() {
   if (page === 'Test' && dev) pollTimer = setInterval(guard(poll), 40);
 }
 
-const pageList = () => ['Keys', 'Layers', 'Macros', 'Any', 'Test', 'Device', ...data?.custom ? ['Settings'] : [], 'Flash'];
+// Test tab only on custom firmware: stock does not report button state
+const pageList = () => ['Keys', 'Layers', 'Macros', 'Any', ...data?.custom ? ['Test'] : [], 'Device', ...data?.custom ? ['Settings'] : [], 'Flash'];
 const groupList = () => [...new Set(v.KEYS.map(k => k.group)), 'Macros'];
 
 // Firmware-fired keys: flick compass (row 1) and knob ticks (row 2). Same select-then-pick as the buttons.
 function drawVirtual() {
   const vk = (i, arrow, title) => {
     const code = data.keymap[layer][i];
-    return el('div', { className: 'btn vk' + (i === sel ? ' sel' : ''), title: title + ': ' + v.tipOf(code), onclick: () => { sel = i; draw(); } },
+    return el('div', { className: 'btn vk' + (i === sel ? ' sel' : ''), title: title + ': ' + v.tipOf(code), onclick: () => { sel = i; slot = null; draw(); } },
       el('span', { textContent: arrow }), el('b', { textContent: v.labelOf(code) }));
   };
   if (!data?.custom) return $('#virt').replaceChildren();
@@ -348,25 +348,25 @@ function meter() {
 
 async function poll() {
   const m = await v.readMatrix(dev);
-  document.querySelectorAll('.btn').forEach(b => b.classList.toggle('down', !!(m >> b.dataset.col & 1)));
+  document.querySelectorAll('.btn[data-col]').forEach(b => b.classList.toggle('down', !!(m >> b.dataset.col & 1)));
 }
 
 // ---- Actions ----
 const openSecs = new Set(); // Settings sections the user opened, kept across redraws
 let slot = null; // a Settings key field waiting for a pick from the palette
-async function assign(code) {
+const assign = guard(async code => {
   if (!dev) return status('Connect the A+ first.', true);
   if (slot) {
-    const { it, label, done } = slot; slot = null;
+    const { it, label } = slot; slot = null;
     await v.writeItem(dev, it, code); vals.set(it.content[0], code);
-    page = 'Settings'; buildSettings(); draw(); done?.();
+    page = 'Settings'; buildSettings(); draw();
     return status(`Saved: ${label} = ${v.labelOf(code)}`);
   }
   await v.writeKey(dev, layer, sel >> 3, sel & 7, code);
   data.keymap[layer][sel] = code;
   status(`Saved: ${selName(sel)} on layer ${layer} = ${v.labelOf(code)}`);
   draw();
-}
+});
 
 $('#connect').onclick = guard(connect);
 $('#demo').onclick = guard(() => load(new v.FakeAPlus(), 'Demo A+ (nothing is sent to a device)'));
@@ -387,7 +387,10 @@ $('#export').onclick = () => {
 };
 const backupFile = () => ({ name: 'Ploopy A+ Trackball', vendorProductId: v.VID * 65536 + v.PID,
   macros: data.macros, layers: data.keymap.map(l => l.map(v.nameOf)) });
-const download = (file, name) => el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })), download: name }).click();
+const download = (file, name) => {
+  const href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+  el('a', { href, download: name }).click(); setTimeout(() => URL.revokeObjectURL(href), 1000);
+};
 $('#import').onclick = () => $('#file').click();
 $('#file').onchange = guard(async e => {
   const f = JSON.parse(await e.target.files[0].text()); e.target.value = '';
@@ -395,7 +398,9 @@ $('#file').onchange = guard(async e => {
   const keymap = f.layers.slice(0, data.layers).map(l => l.slice(0, data.rows * v.COLS).map(k => typeof k === 'number' ? k : v.parseKeycode(k)));
   if (f.macros) v.encodeMacros(f.macros); // throws before anything is written if a macro is bad
   if (!confirm(`Overwrite ${keymap.length} layers${f.macros ? ' and all macros' : ''} on the A+?`)) return;
-  for (let l = 0; l < keymap.length; l++) for (let i = 0; i < keymap[l].length; i++) await v.writeKey(dev, l, i >> 3, i & 7, keymap[l][i]);
+  const km = data.keymap.map(l => [...l]);
+  keymap.forEach((l, li) => l.forEach((c, i) => km[li][i] = c));
+  await v.writeKeymap(dev, km);
   if (f.macros) await v.writeMacros(dev, [...f.macros, ...Array(16).fill('')].slice(0, data.macroCount), data.macroSize);
   await load(dev, 'Backup loaded');
 });
@@ -405,9 +410,19 @@ const danger = (q, bytes, after) => guard(async () => {
   await dev.cmd(bytes);
   if (after) await load(dev, after);
 });
+// 0x0B: stock firmware refuses it (keep the connection, show the manual way); custom firmware replies, then jumps to the bootloader.
+async function bootloader() {
+  try { await v.check(dev, [0x0B]); }
+  catch (e) { if (e.refused) return status('This firmware cannot restart itself. Unplug the A+, hold the bottom-left button, plug it in. A USB drive named RPI-RP2 appears.', true); }
+  dev = null; data = null; draw(); // the A+ vanishing right after its reply is expected
+  status('A+ restarted. Wait for a USB drive named RPI-RP2, then write the firmware.');
+}
 $('#resetkeys').onclick = danger('Reset every layer to the Ploopy default keymap? Your button changes are lost.', [0x06], 'Keymap reset');
 $('#resetmacros').onclick = danger('Erase all 16 macros?', [0x10], 'Macros cleared');
-$('#boot').onclick = danger('Put the A+ in bootloader mode? It stops working as a mouse until you unplug and replug it.', [0x0B]);
+$('#boot').onclick = guard(async () => {
+  if (!dev) return status('Connect the A+ first.', true);
+  if (confirm('Put the A+ in bootloader mode? It stops working as a mouse until you unplug and replug it.')) await bootloader();
+});
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && slot) { slot = null; page = 'Settings'; draw(); status('Cancelled.'); } });
 // QMK hue/sat (0-255) <-> colour input, at full brightness
@@ -427,35 +442,35 @@ function hex2hs(hex) {
 function buildSettings() {
   const box = $('#settingsbox');
   if (!def?.menus) return box.replaceChildren(el('p', { className: 'muted', textContent: data?.custom ? 'No settings definition found (firmware/aplus-viam.json).' : 'Connect an A+ with the custom firmware.' }));
-  const control = (it, id) => {
+  const control = (it, id, secLabel) => {
     const val = vals.get(id) ?? 0;
-    const commit = async n => { await v.writeItem(dev, it, n); vals.set(id, n); refreshVis(); status(`Saved ${it.label}`); };
+    const ro = /info only/i.test(it.label) || /^id_(dummy|feature_|firmware_version|config_size|mcu_type|sensor_type|turbo_fire_keycode_count)/.test(id); // firmware ignores sets to these
+    const commit = async n => { await v.writeItem(dev, it, n); vals.set(id, n); sharedId(it) ? buildSettings() : refreshVis(); status(`Saved ${it.label}`); };
     const save = guard(commit);
     if (it.type === 'toggle') return el('input', { type: 'checkbox', checked: !!val, onchange: e => save(+e.target.checked) });
     if (it.type === 'range') {
       const out = el('span', { className: 'muted', textContent: val });
-      return el('span', {}, el('input', { type: 'range', min: it.options[0], max: it.options[1], value: val,
+      return el('span', {}, el('input', { type: 'range', min: it.options[0], max: it.options[1], value: val, disabled: ro,
         oninput: e => { out.textContent = e.target.value; }, onchange: e => save(+e.target.value) }), ' ', out);
     }
-    if (it.type === 'dropdown') return el('select', { disabled: /info only/i.test(it.label) || id === 'id_dummy', onchange: e => save(+e.target.value) },
+    if (it.type === 'dropdown') return el('select', { disabled: ro, onchange: e => save(+e.target.value) },
       ...it.options.map(([l, n]) => el('option', { value: n, textContent: l, selected: n === val })));
     if (it.type === 'color') {
       const hex = hsv2hex(val >> 8, val & 0xFF);
       return el('input', { type: 'color', value: hex, onchange: e => save(hex2hs(e.target.value)) });
     }
     // Key fields: click, then pick from the key palette (same as the buttons). Right-click clears.
-    const label = `${sectionOf(it)} › ${it.label}`;
+    const label = `${secLabel} › ${it.label}`;
     return el('button', { className: 'keyslot' + (val ? '' : ' empty'), textContent: val ? v.labelOf(val) : 'none', title: 'Click, then pick a key. Right-click clears.',
       onclick: e => { e.preventDefault(); slot = { it, label }; page = 'Keys'; draw(); status(`Pick a key for ${label}. Esc cancels.`); },
       oncontextmenu: e => { e.preventDefault(); save(0).then(buildSettings); } });
   };
-  const sectionOf = it => def.menus.flatMap(m => m.content).find(sec => sec.content.includes(it))?.label || '';
   box.replaceChildren(...def.menus.flatMap((m, mi) => [
     el('h3', { textContent: m.label, dataset: { showif: m.showIf || '' } }),
     ...m.content.map(sec => el('details', { open: openSecs.has(sec.label) || (mi === 0 && sec === m.content[0]),
       ontoggle: e => e.target.open ? openSecs.add(sec.label) : openSecs.delete(sec.label), dataset: { showif: sec.showIf || '' } }, el('summary', { textContent: sec.label }),
       ...sec.content.map(it => el('label', { className: 'srow', dataset: { showif: it.showIf || '' } },
-        el('span', { textContent: it.label }), control(it, it.content[0]))))),
+        el('span', { textContent: it.label }), control(it, it.content[0], sec.label))))),
   ]));
   refreshVis();
 }
@@ -469,7 +484,7 @@ document.querySelectorAll('input[name=fw]').forEach(r => r.onchange = setDownloa
 setDownload();
 
 function saveBackup() {
-  if (!data) throw new Error('Connect the A+ first so its buttons and macros can be saved.');
+  if (!(dev instanceof HidDev)) throw new Error('Connect the real A+ first so its buttons and macros can be saved (not the demo).');
   const file = { ...backupFile(), custom: data.custom, codes: data.keymap };
   localStorage.setItem(BACKUP_KEY, JSON.stringify(file));
   download(backupFile(), 'aplus-backup.json');
@@ -478,11 +493,9 @@ function saveBackup() {
 $('#fbackup').onclick = guard(saveBackup);
 $('#frestart').onclick = guard(async () => {
   if (!dev) return status('Connect the A+ first.', true);
-  if (!localStorage.getItem(BACKUP_KEY)) saveBackup();
   if (!confirm('Restart the A+ into flashing mode? It stops working as a mouse until you flash or replug it.')) return;
-  await dev.cmd([0x0B]).catch(() => {}); // the A+ vanishes, so no reply is normal
-  dev = null; data = null; draw();
-  status('A+ restarted. Wait for a USB drive named RPI-RP2, then write the firmware.');
+  if (dev instanceof HidDev) saveBackup(); // always a fresh one: an old backup would restore stale buttons
+  await bootloader();
 });
 $('#fwrite').onclick = guard(async () => {
   const name = fwFile(), showLink = () => ['#fdl', '#fdltext'].forEach(s => $(s).classList.remove('hidden'));
@@ -498,19 +511,21 @@ $('#fwrite').onclick = guard(async () => {
     await w.close();
     status('Firmware written. The A+ reboots now: wait a few seconds, then Reconnect.');
   } catch (e) {
-    if (e.name === 'AbortError') return;
     if (written) return status('Firmware written. The drive vanished while closing, which is expected because the A+ reboots. Probably done: wait a few seconds, then Reconnect.');
+    if (e.name === 'AbortError') return; // picker cancelled
     if (['SecurityError', 'NotAllowedError'].includes(e.name)) { showLink(); status(`This browser blocked the drive. Download ${name} and drag it onto the RPI-RP2 drive.`, true); }
     else throw e;
   }
 });
 $('#freconnect').onclick = guard(connect);
 
-function offerRestore() { $('#frestore').classList.toggle('hidden', !localStorage.getItem(BACKUP_KEY)); }
+function offerRestore() { $('#frestore').classList.toggle('hidden', !localStorage.getItem(BACKUP_KEY) || !(dev instanceof HidDev)); }
 $('#frestorebtn').onclick = guard(async () => {
-  if (!dev) return status('Connect the A+ first.', true);
+  if (!(dev instanceof HidDev)) return status('Connect the real A+ first (not the demo).', true);
   const b = JSON.parse(localStorage.getItem(BACKUP_KEY));
-  for (const [l, r, c, code] of v.restorePlan(b, data.rows, data.layers)) await v.writeKey(dev, l, r, c, code);
+  const km = data.keymap.map(l => [...l]);
+  for (const [l, r, c, code] of v.restorePlan(b, data.rows, data.layers)) km[l][r * 8 + c] = code;
+  await v.writeKeymap(dev, km);
   if (b.macros) await v.writeMacros(dev, [...b.macros, ...Array(16).fill('')].slice(0, data.macroCount), data.macroSize);
   localStorage.removeItem(BACKUP_KEY);
   await load(dev, 'Buttons and macros restored');

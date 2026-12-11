@@ -209,6 +209,7 @@
 
         switch ( *value_id ) {
             case id_ploopystuff_dpi_activepreset:
+                if (*value_data >= 5) break; // A+: host input indexes dpi_array[5]
                 keyboard_config.dpi_config = *value_data;
                 pv_dprintf("dpip:%d\n", keyboard_config.dpi_config);
                 pvv_dprintf("dpi_activepreset:%d\n", keyboard_config.dpi_config);
@@ -345,6 +346,7 @@
                 break;
 
             case id_ploopystuff_dpi_presets:
+                if (value_data[0] >= 5) break; // A+: bounds check host index
                 ploopyvia_config.dpi_presets[value_data[0]] = (value_data[1] * VIA_DPI_STORE_RATIO );
                 pv_dprintf("dpi[%d]:%d\n", value_data[0], value_data[1]);
                 pvv_dprintf("dpi_presets[%d]: %d\n", value_data[0], value_data[1]);
@@ -652,6 +654,7 @@
                 break;
 
             case id_ploopystuff_dpi_presets:
+                if (value_data[0] >= 5) break; // A+: bounds check host index
                 value_data[1] = ploopyvia_config.dpi_presets[value_data[0]] / VIA_DPI_STORE_RATIO;
                 pv_dprintf("dpi[%d]:%d\n", value_data[0], ploopyvia_config.dpi_presets[value_data[0]]);
                 pvv_dprintf("dpi_presets[%d]: %d\n", value_data[0], ploopyvia_config.dpi_presets[value_data[0]]);
