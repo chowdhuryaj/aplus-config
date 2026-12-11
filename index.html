@@ -55,6 +55,17 @@ textarea { width: 100%; resize: vertical; min-height: 34px; }
 .hidden { display: none !important; }
 code { font-family: var(--mono); background: var(--card2); padding: 1px 4px; border-radius: 4px; }
 ul { padding-left: 18px; margin: 6px 0; }
+.virt { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 12px; }
+.virt h3 { margin-top: 0; }
+.compass, .knobs { display: grid; grid-template-columns: repeat(3, 64px); gap: 4px; }
+.knobs { grid-template-columns: repeat(2, 64px); }
+.btn.vk { position: relative; height: 52px; padding: 2px; }
+.btn.vk span { font-size: 12px; }
+details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+summary { cursor: pointer; font-weight: 600; }
+.srow { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 4px 0; }
+.srow input[type=text] { width: 14em; }
+ol.steps > li { margin-bottom: 12px; }
 </style>
 </head>
 <body>
@@ -62,6 +73,7 @@ ul { padding-left: 18px; margin: 6px 0; }
   <h1>Ploopy A+ Config</h1>
   <span id="status">Not connected. Use Chrome or Edge.</span>
   <button id="demo">Demo</button>
+  <button id="democ">Demo (custom firmware)</button>
   <button id="connect" class="primary">Connect A+</button>
 </header>
 
@@ -69,6 +81,7 @@ ul { padding-left: 18px; margin: 6px 0; }
   <section class="card">
     <nav class="tabs" id="layers"></nav>
     <div id="device"></div>
+    <div id="virt" class="virt"></div>
     <div id="info">Pick a button, then pick what it does.</div>
   </section>
 
@@ -116,16 +129,43 @@ ul { padding-left: 18px; margin: 6px 0; }
       <h3>Backup</h3>
       <p class="muted small">Same file format as VIA's Save/Load, so backups move between the two.</p>
       <div class="row"><button id="export">Save backup file</button><button id="import">Load backup file</button><input type="file" id="file" accept=".json" class="hidden"></div>
+      <div id="stockinfo">
       <h3>Settings stored on the A+</h3>
       <p class="muted small">The firmware keeps these in its own memory and has no USB command to read or set them. Put the key on a button (Keys → Ploopy; the Control layer has them all), press it, and watch the LEDs blink.</p>
       <ul class="small" id="settings"></ul>
       <p class="muted small">Not changeable without flashing new firmware: flick gesture commands, knob scroll speed, DPI steps, LED colours. The knobs always scroll (volume on the Control layer).</p>
+      </div>
       <h3>Reset</h3>
       <div class="row">
         <button class="danger" id="resetkeys">Reset keymap to Ploopy default</button>
         <button class="danger" id="resetmacros">Clear all macros</button>
         <button class="danger" id="boot">Bootloader mode</button>
       </div>
+    </div>
+
+    <div data-page="Settings" class="hidden">
+      <div id="settingsbox"><p class="muted">Connect an A+ with the custom firmware.</p></div>
+    </div>
+
+    <div data-page="Flash" class="hidden">
+      <div class="row">
+        <label class="chip"><input type="radio" name="fw" value="aplus-viam" checked>Install custom firmware (recommended)</label>
+        <label class="chip"><input type="radio" name="fw" value="ploopy-stock">Restore Ploopy firmware</label>
+      </div>
+      <ol class="steps">
+        <li><b>Back up.</b> Flashing resets buttons and macros to defaults. This saves them in this browser and downloads a file.
+          <div class="row"><button id="fbackup">Back up now</button></div></li>
+        <li><b>Restart A+ into flashing mode.</b> It disappears and comes back as a USB drive named RPI-RP2.
+          Manual way: unplug it, hold the bottom-left button, plug it in.
+          <div class="row"><button id="frestart" class="danger">Restart A+ into flashing mode</button></div></li>
+        <li><b>Write firmware.</b> Pick the RPI-RP2 drive. The A+ reboots when the copy ends.
+          <div class="row"><button id="fwrite" class="primary">Write firmware</button>
+            <a id="fdl" class="hidden" download>Download .uf2</a></div>
+          <div id="fdltext" class="hidden muted small">Drag this file onto the RPI-RP2 drive.</div></li>
+        <li><b>Reconnect.</b>
+          <div class="row"><button id="freconnect">Reconnect</button></div>
+          <div class="row hidden" id="frestore"><button id="frestorebtn" class="primary">Restore buttons and macros from before flashing</button></div></li>
+      </ol>
     </div>
   </section>
 </main>
@@ -139,6 +179,13 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 let dev = null, data = null, layer = 0, sel = 0, page = 'Keys', group = 'Letters', pollTimer = 0;
+let def = null, vals = new Map(); // custom firmware: VIA definition and current setting values by id
+const BACKUP_KEY = 'aplus-backup-before-flash';
+const DIRS = ['East', 'South-East', 'South', 'South-West', 'West', 'North-West', 'North', 'North-East'];
+const ARROWS = '→↘↓↙←↖↑↗';
+const KNOBS = ['Left knob up', 'Left knob down', 'Right knob up', 'Right knob down'];
+// sel is row*8+col: 0-7 buttons, 8-15 flicks (row 1), 16-19 knob ticks (row 2)
+const selName = i => i < 8 ? v.BUTTONS[i].label : i < 16 ? 'Flick ' + DIRS[i - 8] : KNOBS[i - 16];
 
 const status = (msg, err) => { $('#status').textContent = msg; $('#status').className = err ? 'err' : ''; };
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { status(e.message, true); } };
@@ -172,9 +219,32 @@ async function connect() {
 async function load(d, label) {
   dev = d; status('Reading…');
   data = await v.readDevice(dev);
+  await setupFirmware();
   if (data.protocol < 12) status(`Firmware speaks VIA protocol ${data.protocol}; key names assume 12 or newer.`, true);
   else status(`${label}. Changes save to the A+ as you make them.`);
-  draw();
+  draw(); offerRestore();
+}
+
+async function setupFirmware() {
+  def = null; vals = new Map();
+  if (!data.custom) v.useFirmware(false);
+  else {
+    try { def = await (await fetch(new URLSearchParams(location.search).get('def') || './firmware/aplus-viam.json')).json(); } catch {}
+    v.useFirmware(true, def?.customKeycodes || []);
+    if (def?.menus) await readSettings();
+  }
+  buildSettings();
+  if (!pageList().includes(page)) page = 'Keys';
+  if (!groupList().includes(group)) group = 'Letters';
+}
+
+async function readSettings() {
+  for (const it of v.menuItems(def.menus)) {
+    const id = it.content[0];
+    if (vals.has(id)) continue;
+    status('Reading settings… ' + vals.size);
+    try { vals.set(id, await v.readItem(dev, it)); } catch {}
+  }
 }
 
 navigator.hid?.addEventListener('disconnect', () => { if (dev instanceof HidDev) { dev = null; data = null; status('A+ unplugged.', true); draw(); } });
@@ -196,10 +266,12 @@ function draw() {
         onclick: () => { sel = c; draw(); },
       }, el('b', { textContent: code == null ? '—' : v.labelOf(code) }), el('span', { textContent: b.label }));
     }));
+  drawVirtual();
   const code = data?.keymap[layer][sel];
   $('#info').textContent = code == null ? 'Connect the A+ or open the demo.' :
-    `${v.BUTTONS[sel].label}, layer ${layer}: ${v.nameOf(code)}  (0x${code.toString(16).toUpperCase().padStart(4, '0')})`;
-  $('#pages').replaceChildren(...['Keys', 'Layers', 'Macros', 'Any', 'Test', 'Device'].map(p =>
+    `${selName(sel)}, layer ${layer}: ${v.nameOf(code)}  (0x${code.toString(16).toUpperCase().padStart(4, '0')})`;
+  $('#stockinfo').classList.toggle('hidden', !!data?.custom);
+  $('#pages').replaceChildren(...pageList().map(p =>
     el('button', { textContent: p, className: p === page ? 'on' : '', onclick: () => { page = p; draw(); } })));
   document.querySelectorAll('[data-page]').forEach(e => e.classList.toggle('hidden', e.dataset.page !== page));
   drawKeys(); drawLayers();
@@ -208,9 +280,26 @@ function draw() {
   if (page === 'Test' && dev) pollTimer = setInterval(guard(poll), 40);
 }
 
-const groups = [...new Set(v.KEYS.map(k => k.group)), 'Macros'];
+const pageList = () => ['Keys', 'Layers', 'Macros', 'Any', 'Test', 'Device', ...data?.custom ? ['Settings'] : [], 'Flash'];
+const groupList = () => [...new Set(v.KEYS.map(k => k.group)), 'Macros'];
+
+// Firmware-fired keys: flick compass (row 1) and knob ticks (row 2). Same select-then-pick as the buttons.
+function drawVirtual() {
+  const vk = (i, arrow, title) => {
+    const code = data.keymap[layer][i];
+    return el('div', { className: 'btn vk' + (i === sel ? ' sel' : ''), title: title + ': ' + v.tipOf(code), onclick: () => { sel = i; draw(); } },
+      el('span', { textContent: arrow }), el('b', { textContent: v.labelOf(code) }));
+  };
+  if (!data?.custom) return $('#virt').replaceChildren();
+  const at = [5, 6, 7, 4, -1, 0, 3, 2, 1]; // compass cells row by row -> direction index
+  $('#virt').replaceChildren(
+    el('div', {}, el('h3', { textContent: 'Flick gestures' }), el('div', { className: 'compass' },
+      ...at.map(d => d < 0 ? el('div') : vk(8 + d, ARROWS[d], 'Flick ' + DIRS[d])))),
+    el('div', {}, el('h3', { textContent: 'Knob ticks' }), el('div', { className: 'knobs' },
+      ...KNOBS.map((n, i) => vk(16 + i, ['L ↑', 'L ↓', 'R ↑', 'R ↓'][i], n)))));
+}
 function drawKeys() {
-  $('#groups').replaceChildren(...groups.map(g =>
+  $('#groups').replaceChildren(...groupList().map(g =>
     el('button', { textContent: g, className: g === group ? 'on' : '', onclick: () => { group = g; draw(); } })));
   const basicGroup = !['Ploopy', 'Special', 'Macros'].includes(group);
   $('#modrow').classList.toggle('hidden', !basicGroup);
@@ -263,14 +352,15 @@ async function poll() {
 // ---- Actions ----
 async function assign(code) {
   if (!dev) return status('Connect the A+ first.', true);
-  await v.writeKey(dev, layer, sel, code);
+  await v.writeKey(dev, layer, sel >> 3, sel & 7, code);
   data.keymap[layer][sel] = code;
-  status(`Saved: ${v.BUTTONS[sel].label} on layer ${layer} = ${v.labelOf(code)}`);
+  status(`Saved: ${selName(sel)} on layer ${layer} = ${v.labelOf(code)}`);
   draw();
 }
 
 $('#connect').onclick = guard(connect);
 $('#demo').onclick = guard(() => load(new v.FakeAPlus(), 'Demo A+ (nothing is sent to a device)'));
+$('#democ').onclick = guard(() => load(new v.FakeAPlus({ custom: true }), 'Demo A+, custom firmware (nothing is sent to a device)'));
 $('#ltset').onclick = guard(() => assign(v.parseKeycode(`LT(${$('#ltlayer').value},${$('#ltkey').value})`)));
 $('#anyin').oninput = () => { try { const c = v.parseKeycode($('#anyin').value); $('#anyout').textContent = `${v.labelOf(c)} · ${v.nameOf(c)} · 0x${c.toString(16).toUpperCase()}`; } catch (e) { $('#anyout').textContent = e.message; } };
 $('#anyset').onclick = guard(() => assign(v.parseKeycode($('#anyin').value)));
@@ -283,19 +373,19 @@ $('#savemacros').onclick = guard(async () => {
 
 $('#export').onclick = () => {
   if (!data) return status('Connect the A+ first.', true);
-  const file = { name: 'Ploopy A+ Trackball', vendorProductId: v.VID * 65536 + v.PID,
-    macros: data.macros, layers: data.keymap.map(l => l.map(v.nameOf)) };
-  const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })), download: 'aplus-backup.json' });
-  a.click();
+  download(backupFile(), 'aplus-backup.json');
 };
+const backupFile = () => ({ name: 'Ploopy A+ Trackball', vendorProductId: v.VID * 65536 + v.PID,
+  macros: data.macros, layers: data.keymap.map(l => l.map(v.nameOf)) });
+const download = (file, name) => el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })), download: name }).click();
 $('#import').onclick = () => $('#file').click();
 $('#file').onchange = guard(async e => {
   const f = JSON.parse(await e.target.files[0].text()); e.target.value = '';
   if (!dev) return status('Connect the A+ first.', true);
-  const keymap = f.layers.slice(0, data.layers).map(l => l.slice(0, v.COLS).map(k => typeof k === 'number' ? k : v.parseKeycode(k)));
+  const keymap = f.layers.slice(0, data.layers).map(l => l.slice(0, data.rows * v.COLS).map(k => typeof k === 'number' ? k : v.parseKeycode(k)));
   if (f.macros) v.encodeMacros(f.macros); // throws before anything is written if a macro is bad
   if (!confirm(`Overwrite ${keymap.length} layers${f.macros ? ' and all macros' : ''} on the A+?`)) return;
-  for (let l = 0; l < keymap.length; l++) for (let c = 0; c < keymap[l].length; c++) await v.writeKey(dev, l, c, keymap[l][c]);
+  for (let l = 0; l < keymap.length; l++) for (let i = 0; i < keymap[l].length; i++) await v.writeKey(dev, l, i >> 3, i & 7, keymap[l][i]);
   if (f.macros) await v.writeMacros(dev, [...f.macros, ...Array(16).fill('')].slice(0, data.macroCount), data.macroSize);
   await load(dev, 'Backup loaded');
 });
@@ -309,10 +399,97 @@ $('#resetkeys').onclick = danger('Reset every layer to the Ploopy default keymap
 $('#resetmacros').onclick = danger('Erase all 16 macros?', [0x10], 'Macros cleared');
 $('#boot').onclick = danger('Put the A+ in bootloader mode? It stops working as a mouse until you unplug and replug it.', [0x0B]);
 
+// ---- Settings tab (custom firmware): VIA menu definition rendered generically ----
+function buildSettings() {
+  const box = $('#settingsbox');
+  if (!def?.menus) return box.replaceChildren(el('p', { className: 'muted', textContent: data?.custom ? 'No settings definition found (firmware/aplus-viam.json).' : 'Connect an A+ with the custom firmware.' }));
+  const control = (it, id) => {
+    const val = vals.get(id) ?? 0;
+    const commit = async n => { await v.writeItem(dev, it, n); vals.set(id, n); refreshVis(); status(`Saved ${it.label}`); };
+    const save = guard(commit);
+    if (it.type === 'toggle') return el('input', { type: 'checkbox', checked: !!val, onchange: e => save(+e.target.checked) });
+    if (it.type === 'range') {
+      const out = el('span', { className: 'muted', textContent: val });
+      return el('span', {}, el('input', { type: 'range', min: it.options[0], max: it.options[1], value: val,
+        oninput: e => { out.textContent = e.target.value; }, onchange: e => save(+e.target.value) }), ' ', out);
+    }
+    if (it.type === 'dropdown') return el('select', { disabled: /info only/i.test(it.label) || id === 'id_dummy', onchange: e => save(+e.target.value) },
+      ...it.options.map(([l, n]) => el('option', { value: n, textContent: l, selected: n === val })));
+    const out = el('span', { className: 'muted', textContent: v.labelOf(val) });
+    return el('span', {}, el('input', { type: 'text', value: v.nameOf(val), spellcheck: false, onchange: guard(async e => {
+      const n = v.parseKeycode(e.target.value); await commit(n); out.textContent = v.labelOf(n);
+    }) }), ' ', out);
+  };
+  box.replaceChildren(...def.menus.flatMap(m => [
+    el('h3', { textContent: m.label, dataset: { showif: m.showIf || '' } }),
+    ...m.content.map(sec => el('details', { open: true, dataset: { showif: sec.showIf || '' } }, el('summary', { textContent: sec.label }),
+      ...sec.content.map(it => el('label', { className: 'srow', dataset: { showif: it.showIf || '' } },
+        el('span', { textContent: it.label }), control(it, it.content[0]))))),
+  ]));
+  refreshVis();
+}
+const refreshVis = () => document.querySelectorAll('#settingsbox [data-showif]').forEach(e =>
+  e.classList.toggle('hidden', !v.showIf(e.dataset.showif, vals)));
+
+// ---- Flash tab ----
+const fwFile = () => document.querySelector('input[name=fw]:checked').value + '.uf2';
+const setDownload = () => { $('#fdl').href = './firmware/' + fwFile(); $('#fdl').download = fwFile(); $('#fdl').textContent = 'Download ' + fwFile(); };
+document.querySelectorAll('input[name=fw]').forEach(r => r.onchange = setDownload);
+setDownload();
+
+function saveBackup() {
+  if (!data) throw new Error('Connect the A+ first so its buttons and macros can be saved.');
+  const file = { ...backupFile(), custom: data.custom, codes: data.keymap };
+  localStorage.setItem(BACKUP_KEY, JSON.stringify(file));
+  download(backupFile(), 'aplus-backup.json');
+  status('Backup saved in this browser and downloaded.');
+}
+$('#fbackup').onclick = guard(saveBackup);
+$('#frestart').onclick = guard(async () => {
+  if (!dev) return status('Connect the A+ first.', true);
+  if (!localStorage.getItem(BACKUP_KEY)) saveBackup();
+  if (!confirm('Restart the A+ into flashing mode? It stops working as a mouse until you flash or replug it.')) return;
+  await dev.cmd([0x0B]).catch(() => {}); // the A+ vanishes, so no reply is normal
+  dev = null; data = null; draw();
+  status('A+ restarted. Wait for a USB drive named RPI-RP2, then write the firmware.');
+});
+$('#fwrite').onclick = guard(async () => {
+  const name = fwFile(), showLink = () => ['#fdl', '#fdltext'].forEach(s => $(s).classList.remove('hidden'));
+  if (!window.showDirectoryPicker) { showLink(); return status(`This browser can't write to the drive. Download ${name} and drag it onto the RPI-RP2 drive.`, true); }
+  let written = false;
+  try {
+    const dir = await showDirectoryPicker({ mode: 'readwrite' });
+    try { await dir.getFileHandle('INFO_UF2.TXT'); } catch { throw new Error('That is not the RPI-RP2 drive'); }
+    const res = await fetch('./firmware/' + name);
+    if (!res.ok) throw new Error(`${name} not found next to the page (HTTP ${res.status})`);
+    const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    await w.write(await res.arrayBuffer()); written = true;
+    await w.close();
+    status('Firmware written. The A+ reboots now: wait a few seconds, then Reconnect.');
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    if (written) return status('Firmware written. The drive vanished while closing, which is expected because the A+ reboots. Probably done: wait a few seconds, then Reconnect.');
+    if (['SecurityError', 'NotAllowedError'].includes(e.name)) { showLink(); status(`This browser blocked the drive. Download ${name} and drag it onto the RPI-RP2 drive.`, true); }
+    else throw e;
+  }
+});
+$('#freconnect').onclick = guard(connect);
+
+function offerRestore() { $('#frestore').classList.toggle('hidden', !localStorage.getItem(BACKUP_KEY)); }
+$('#frestorebtn').onclick = guard(async () => {
+  if (!dev) return status('Connect the A+ first.', true);
+  const b = JSON.parse(localStorage.getItem(BACKUP_KEY));
+  for (const [l, r, c, code] of v.restorePlan(b, data.rows, data.layers)) await v.writeKey(dev, l, r, c, code);
+  if (b.macros) await v.writeMacros(dev, [...b.macros, ...Array(16).fill('')].slice(0, data.macroCount), data.macroSize);
+  localStorage.removeItem(BACKUP_KEY);
+  await load(dev, 'Buttons and macros restored');
+});
+
 $('#settings').append(...v.KEYS.filter(k => k.group === 'Ploopy' && /Saved on/.test(k.tip))
   .map(k => el('li', {}, el('b', { textContent: k.label }), ': ' + k.tip.replace('. Saved on the A+', ''))));
 draw();
-if (new URLSearchParams(location.search).has('demo')) $('#demo').click();
+const demo = new URLSearchParams(location.search).get('demo');
+if (demo !== null) $(demo === 'custom' ? '#democ' : '#demo').click();
 </script>
 </body>
 </html>

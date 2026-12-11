@@ -29,7 +29,7 @@ let d = await v.readDevice(dev);
 assert.equal(d.protocol, 13);
 assert.equal(d.keymap[0][6], 0x7E44);
 assert.equal(d.macros.length, 16);
-await v.writeKey(dev, 3, 2, 0x0106);
+await v.writeKey(dev, 3, 0, 2, 0x0106);
 const texts = Array.from({ length: 16 }, (_, i) => i === 1 ? m : i === 15 ? 'x'.repeat(60) : '');
 await v.writeMacros(dev, texts, d.macroSize);
 d = await v.readDevice(dev);
@@ -38,4 +38,79 @@ assert.equal(d.macros[15], 'x'.repeat(60));
 assert.equal(v.encodeMacros(d.macros).length, v.encodeMacros(texts).length);
 await assert.rejects(v.writeMacros(dev, ['y'.repeat(4000)], d.macroSize));
 await assert.rejects(v.check(dev, [0x14, 0, 0, 0]));
+
+// stock: no custom firmware, 8 keys per layer
+assert.equal(d.custom, false);
+assert.equal(d.keymap[0].length, 8);
+
+// custom firmware: detection, 3 rows, round trip, key names switch with firmware
+const cdev = new v.FakeAPlus({ custom: true });
+assert.equal(await v.detectCustom(cdev), 120);
+assert.equal(await v.detectCustom(dev), 0);
+let c = await v.readDevice(cdev);
+assert.equal(c.custom, true);
+assert.equal(c.keymap[0].length, 24);
+assert.equal(c.keymap[0][8 + 1], 0x7E41);
+assert.equal(c.keymap[0][16], 0xD9);
+assert.equal(c.keymap[0][3], 0x5700);
+await v.writeKey(cdev, 1, 2, 3, 0x0106);
+await v.writeKey(cdev, 1, 0, 3, 0x0107);
+c = await v.readDevice(cdev, 3);
+assert.equal(c.keymap[1][19], 0x0106);
+assert.equal(c.keymap[1][3], 0x0107);
+assert.equal((await v.readDevice(cdev, 1)).keymap[0].length, 8);
+v.useFirmware(true, [{ name: 'DPI Config', title: 'DPI Config', shortName: 'DPI' }]);
+assert.equal(v.nameOf(0x7E00), 'DPI Config');
+assert.equal(v.labelOf(0x7E00), 'DPI');
+assert.equal(v.nameOf(0x7E41), 'OS_PASTE');
+assert.equal(v.parseKeycode('OS_COPY'), 0x7E40);
+assert.equal(v.labelOf(0x5700), 'Drag scroll');
+assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 6);
+v.useFirmware(false);
+assert.equal(v.nameOf(0x7E41), 'PKC_TGL_VERT_SCRL');
+
+// menu values: 1 vs 2 bytes
+const tog = { type: 'toggle', content: ['id_t', 0, 3] };
+const rng1 = { type: 'range', options: [0, 100], content: ['id_r1', 0, 4] };
+const rng2 = { type: 'range', options: [0, 1000], content: ['id_r2', 0, 5] };
+const dd2 = { type: 'dropdown', options: [['a', 1], ['b', 300]], content: ['id_d', 0, 6] };
+const dd1 = { type: 'dropdown', options: [['a', 1], ['b', 20]], content: ['id_d1', 0, 7, 2] };
+const kc = { type: 'keycode', content: ['id_k', 0, 8] };
+assert.deepEqual(v.encodeValue(tog, 1), [1]);
+assert.deepEqual(v.encodeValue(rng1, 77), [77]);
+assert.deepEqual(v.encodeValue(rng2, 513), [2, 1]);
+assert.deepEqual(v.encodeValue(dd2, 300), [1, 44]);
+assert.deepEqual(v.encodeValue(dd1, 20), [20]);
+assert.deepEqual(v.encodeValue(kc, 0x7E44), [0x7E, 0x44]);
+assert.equal(v.decodeValue(rng2, [2, 1]), 513);
+assert.equal(v.decodeValue(dd1, [20]), 20);
+for (const [it, n] of [[tog, 1], [rng1, 77], [rng2, 513], [dd2, 300], [dd1, 20], [kc, 0x7E44]]) {
+  await v.writeItem(cdev, it, n);
+  assert.equal(await v.readItem(cdev, it), n, it.content[0]);
+}
+assert.equal(await v.readItem(cdev, { type: 'toggle', content: ['id_none', 0, 99] }), 0);
+await assert.rejects(v.readItem(dev, tog)); // stock refuses custom get
+assert.equal(v.menuItems([{ content: [{ content: [tog, rng1] }, { content: [kc] }] }]).length, 3);
+
+// showIf
+const vals = { id_dpi_as_slider: 1, id_feature_sniper: 1, id_firmware_version: 2 };
+assert.equal(v.showIf('{id_dpi_as_slider} == 1 && {id_feature_sniper} == 1', vals), true);
+assert.equal(v.showIf('{id_dpi_as_slider} == 0 && {id_firmware_version} < 2', vals), false);
+assert.equal(v.showIf('{id_firmware_version} < 2 || ({id_firmware_version} >= 2 && {id_unknown} == 1)', vals), false);
+assert.equal(v.showIf('{id_unknown} == 0', new Map()), true);
+assert.equal(v.showIf('alert(1)', vals), true);
+assert.equal(v.showIf('{id_dpi_as_slider} == 1; process', vals), true);
+assert.equal(v.showIf(undefined, vals), true);
+
+// backup -> restore
+const stockBackup = { layers: [[0xD1, 'KC_A', 0xD5, 0, 0, 0, 0, 0x5262]], custom: false };
+assert.equal(v.restorePlan(stockBackup, 3, 8).length, 8);
+assert.deepEqual(v.restorePlan(stockBackup, 3, 8)[1], [0, 0, 1, 4]);
+const customBackup = { codes: [Array.from({ length: 24 }, (_, i) => i === 10 ? 0x7E41 : i + 2)], custom: true };
+assert.equal(v.restorePlan(customBackup, 1, 8).length, 8); // only row 0 fits stock
+assert.equal(v.restorePlan(customBackup, 3, 8).length, 24);
+assert.deepEqual(v.restorePlan(customBackup, 3, 8)[10], [0, 1, 2, 0x7E41]);
+assert.equal(v.restorePlan({ codes: [[0x7E44, 5, 6, 7, 8, 9, 10, 11]], custom: false }, 3, 8).length, 7); // stock-only user code dropped
+assert.equal(v.restorePlan(stockBackup, 3, 0).length, 0);
+
 console.log('ok');

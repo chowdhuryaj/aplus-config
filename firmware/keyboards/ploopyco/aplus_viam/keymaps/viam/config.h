@@ -1,0 +1,17 @@
+/* A+ viam keymap config. GPL-2.0-or-later, see users/viam/LICENSE-plodah. */
+#pragma once
+#include "common.h"
+
+// plodah's settings block lives at offset 0; the A+ block at APLUS_EE_OFFSET.
+#define EECONFIG_USER_DATA_SIZE 128
+#define APLUS_EE_OFFSET 96
+
+#define PLOOPY_MSGESTURE_ENABLE
+#define BETTER_DRAGSCROLL_TAPDANCE
+#define COMBO_SHOULD_TRIGGER
+#define BETTER_DRAGSCROLL_INVERT_V 1
+#define BETTER_DRAGSCROLL_DIVISOR_H 1
+#define BETTER_DRAGSCROLL_DIVISOR_V 1
+
+#define POINTING_DEVICE_GESTURES_THRESHOLD 40
+#define DYNAMIC_KEYMAP_LAYER_COUNT 8

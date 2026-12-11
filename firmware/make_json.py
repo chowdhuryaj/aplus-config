@@ -1,0 +1,91 @@
+"""Build firmware/aplus-viam.json (VIA v3 definition) from plodah's Adept menus plus the A+ parts.
+Usage: python3 firmware/make_json.py <plodah ploopy_viamenus checkout>"""
+import json, sys, pathlib
+
+src = json.load(open(pathlib.Path(sys.argv[1]) / 'via_json' / 'trackball_madromys_8.json'))
+here = pathlib.Path(__file__).parent
+
+def keep(item):
+    if not isinstance(item, dict):
+        return True
+    cond = item.get('showIf', '')
+    if '{id_firmware_version} < 2' in cond and '>=' not in cond:
+        return False  # old-firmware variants
+    if 'msjiggler' in json.dumps(item.get('content', ''))[:60] or 'Jiggler' in item.get('label', ''):
+        return False  # jiggler is not built in
+    return True
+
+def prune(items):
+    out = []
+    for it in items:
+        if not keep(it):
+            continue
+        if isinstance(it, dict) and 'type' not in it and isinstance(it.get('content'), list):
+            it = dict(it, content=prune(it['content']))
+        out.append(it)
+    return out
+
+menus = prune(src['menus'])
+
+# Drag scroll divisors: add the A+'s fast steps (stored in quarters).
+for m in menus:
+    for sec in m['content']:
+        for it in sec['content']:
+            if isinstance(it, dict) and it.get('content', [''])[0] in ('id_dragscroll_divisor_h', 'id_dragscroll_divisor_v'):
+                it['options'] = [o for o in it['options'] if o[1] >= 4 or o[1] == 0]
+                it['options'][1:1] = [['0.25', 1], ['0.5', 2], ['0.75', 3]]
+
+def r(label, name, vid, lo, hi):
+    return {'label': label, 'type': 'range', 'options': [lo, hi], 'content': [name, 0, vid]}
+def t(label, name, vid):
+    return {'label': label, 'type': 'toggle', 'content': [name, 0, vid]}
+
+menus.insert(0, {'label': 'A+', 'content': [
+    {'label': 'Hand and lights', 'content': [
+        t('Left-hand mode (layer 1 on top)', 'id_ap_left_handed', 120),
+        r('LED brightness', 'id_ap_led_brightness', 121, 0, 4),
+    ]},
+    {'label': 'Knobs', 'content': [
+        {'label': 'Smooth scrolling', 'type': 'dropdown', 'content': ['id_ap_hires', 0, 122],
+         'options': [['Auto (Windows, Linux)', 0], ['Always', 1], ['Never (notches)', 2]]},
+        r('Smooth speed, vertical (higher = slower)', 'id_ap_div_v', 123, 1, 32),
+        r('Smooth speed, horizontal (higher = slower)', 'id_ap_div_h', 124, 1, 32),
+        r('Notch size when not smooth (5760 = 1 turn)', 'id_ap_lowres_tick', 125, 60, 2880),
+        r('Key repeat step for non-scroll keys (5760 = 1 turn)', 'id_ap_key_tick', 126, 60, 2880),
+        t('Reverse left knob', 'id_ap_invert_l', 127),
+        t('Reverse right knob', 'id_ap_invert_r', 128),
+    ]},
+    {'label': 'Flick gestures', 'content': [
+        r('Flick distance (higher = longer flick)', 'id_ap_flick_threshold', 129, 10, 1000),
+    ]},
+]})
+
+custom = src['customKeycodes'] + [
+    {'name': 'AP_FLICK', 'title': 'Hold, then flick the ball', 'shortName': 'Flick'},
+    {'name': 'AP_HAND', 'title': 'Swap right/left-hand mode', 'shortName': 'Hand'},
+    {'name': 'AP_LED', 'title': 'LED brightness step', 'shortName': 'LED'},
+    {'name': 'OS_DESK_NEXT', 'title': 'Next desktop (OS aware)', 'shortName': 'Desk>'},
+    {'name': 'OS_DESK_PREV', 'title': 'Previous desktop (OS aware)', 'shortName': '<Desk'},
+]
+assert len(custom) == 32
+
+kb = json.load(open(here / 'keyboards/ploopyco/aplus_viam/keyboard.json'))
+rows = [[], [], []]
+for k in kb['layouts']['LAYOUT']['layout']:
+    r_, c = k['matrix']
+    rows[r_].append((k, f'{r_},{c}'))
+# KLE rows: physical buttons as in Ploopy's VIA file, then the virtual keys.
+keymap = [
+    [{'h': 2}, '0,1', {'x': 0.25, 'h': 1.25}, '0,2', {'x': 0.25, 'h': 1.25}, '0,3', {'x': 0.25, 'h': 2}, '0,4',
+     {'x': 1}, '1,5', '1,6', '1,7'],
+    [{'y': 1.25, 'w': 1.75, 'h': 2}, '0,0', {'x': 1.25, 'w': 1.75, 'h': 2}, '0,5', {'x': 1}, '1,4', {'x': 1}, '1,0'],
+    [{'x': 0.5, 'y': 1.25, 'w': 1.5, 'h': 1.5}, '0,6', {'x': 0.75, 'w': 1.5, 'h': 1.5}, '0,7', {'x': 1.25}, '1,3', '1,2', '1,1'],
+    [{'y': 0.5}, '2,0', '2,1', {'x': 0.5}, '2,2', '2,3'],
+]
+out = {
+    'name': 'Ploopy A+ Trackball (viam)', 'vendorId': '0x5043', 'productId': '0x81DB',
+    'matrix': {'rows': 3, 'cols': 8}, 'customKeycodes': custom,
+    'layouts': {'keymap': keymap}, 'menus': menus,
+}
+json.dump(out, open(here / 'aplus-viam.json', 'w'), indent=1)
+print('wrote', here / 'aplus-viam.json', len(json.dumps(out)), 'bytes')

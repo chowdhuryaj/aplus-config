@@ -1,0 +1,30 @@
+{
+    "version": 1,
+    "notes": "A+ with plodah's Via menus, per-layer knob turns and flick gestures (virtual matrix rows 1-2).",
+    "keymap": "viam",
+    "layout": "LAYOUT",
+    "modules": [
+        "drashna/pointing_device_accel",
+        "drashna/pointing_device_gestures",
+        "plodah/dragscroll_straighten",
+        "plodah/morse_code",
+        "plodah/pmw_rotation",
+        "plodah/task_switch",
+        "plodah/turbo_fire"
+    ],
+    "config": {
+        "features": {
+            "combo": true,
+            "console": false,
+            "deferred_exec": true,
+            "tap_dance": true,
+            "via": true
+        },
+        "keyboard_name": "Ploopy A+ Trackball | viam",
+        "usb": {
+            "shared_endpoint": {
+                "keyboard": true
+            }
+        }
+    }
+}
