@@ -185,4 +185,104 @@ assert.equal((await v.check(new v.FakeAPlus({ custom: true }), [0x0B]))[0], 0x0B
 const rf = new v.FakeAPlus(); await v.writeKey(rf, 0, 0, 0, 4); await v.check(rf, [0x06]);
 assert.equal((await v.readDevice(rf)).keymap[0][0], 0xD1); // 0x06 resets the keymap
 
+// macro names: M0..M15, MACRO0..MACRO15, MACRO(0)..MACRO(15); malformed ones are rejected
+for (const [s, code] of [['M0', 0x7700], ['m15', 0x770F], ['MACRO3', 0x7703], ['MACRO(3)', 0x7703], ['macro(15)', 0x770F]])
+  assert.equal(v.parseKeycode(s), code, s);
+for (const s of ['M3)', 'MACRO(3', 'M16', 'MACRO(16)', 'MACRO()', 'MACRO3)', 'M(3)'])
+  assert.throws(() => v.parseKeycode(s), s);
+
+// layer names follow the firmware
+assert.deepEqual(v.layerNames(true).slice(0, 3), ['Base', 'Layer 1', 'Control']);
+assert.deepEqual(v.layerNames(false).slice(0, 3), ['Right-hand', 'Left-hand', 'Control']);
+assert.equal(v.layerNames(true).length, v.LAYERS);
+assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
+
+// FakeAPlus custom values are keyed by channel, id and index bytes, so slots do not overwrite each other
+{
+  const f = new v.FakeAPlus({ custom: true });
+  const td = (i, fld) => ({ type: 'keycode', content: [`id_td${i}_${fld}`, 0, 140, i, fld] });
+  const cb = (i, fld) => ({ type: 'keycode', content: [`id_cb${i}_${fld}`, 0, 141, i, fld] });
+  const col = i => ({ type: 'color', content: [`id_col${i}`, 0, 143, i] });
+  const dpi = i => ({ type: 'range', options: [0, 120], content: [`id_dpi${i}`, 0, 31, i] });
+  await v.writeItem(f, td(0, 0), 0x0106); await v.writeItem(f, td(0, 1), 0x0119); await v.writeItem(f, td(3, 0), 0xD9);
+  await v.writeItem(f, cb(0, 0), 0xD1); await v.writeItem(f, cb(0, 1), 0xD2); await v.writeItem(f, cb(0, 4), 0x0106);
+  await v.writeItem(f, col(5), 0x1234);
+  assert.equal(await v.readItem(f, td(0, 0)), 0x0106);
+  assert.equal(await v.readItem(f, td(0, 1)), 0x0119);
+  assert.equal(await v.readItem(f, td(3, 0)), 0xD9);
+  assert.equal(await v.readItem(f, td(1, 0)), 0);
+  assert.equal(await v.readItem(f, cb(0, 1)), 0xD2);
+  assert.equal(await v.readItem(f, cb(0, 4)), 0x0106);
+  assert.equal(await v.readItem(f, cb(1, 0)), 0);
+  assert.equal(await v.readItem(f, col(5)), 0x1234);
+  assert.equal(await v.readItem(f, col(0)), 180 << 8 | 220); // seeded stock colour
+  assert.equal(await v.readItem(f, col(9)), 240 << 8 | 250);
+  assert.deepEqual(await Promise.all([0, 1, 2, 3, 4].map(i => v.readItem(f, dpi(i)))), [6, 9, 12, 16, 24]);
+  await v.writeItem(f, dpi(2), 30);
+  assert.deepEqual(await Promise.all([0, 1, 2, 3, 4].map(i => v.readItem(f, dpi(i)))), [6, 9, 30, 16, 24]);
+  // reply layout matches the firmware: index bytes echoed, value after them
+  const r = await v.check(f, [0x08, 0, 140, 0, 1]);
+  assert.deepEqual([...r.slice(0, 7)], [0x08, 0, 140, 0, 1, 0x01, 0x19]);
+  // seeded defaults (keymap.c eeconfig_init_aplus, aplus_dynamic.c dyn_defaults)
+  const rng = (id, hi) => ({ type: 'range', options: [0, hi], content: ['x', 0, id] });
+  assert.equal(await v.readItem(f, rng(121, 4)), 4);
+  assert.equal(await v.readItem(f, rng(123, 32)), 4);
+  assert.equal(await v.readItem(f, rng(124, 32)), 2);
+  assert.equal(await v.readItem(f, rng(125, 2880)), 480);
+  assert.equal(await v.readItem(f, rng(126, 2880)), 240);
+  assert.equal(await v.readItem(f, rng(129, 1000)), 40);
+  assert.equal(await v.readItem(f, rng(142, 500)), 50);
+  for (let i = 0; i < 8; i++) assert.equal(await v.readItem(f, { type: 'range', options: [100, 1000], content: ['t', 0, 140, i, 4] }), 200);
+  // the real definition reads cleanly: every shared-free item answers, combos and tap dances start empty
+  const def = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./firmware/aplus-viam.json', import.meta.url)));
+  for (const it of v.menuItems(def.menus)) await v.readItem(f, it);
+  assert.equal(await v.readItem(f, v.menuItems(def.menus).find(it => it.content[0] === 'id_ap_td0_term')), 200);
+  // rotation: software orientation in 45 degree steps first, then the sensor's fine tilt (PMW_ROTATION_LIMIT 30)
+  const rot = def.menus.flatMap(m => m.content).find(sec => sec.label === 'Rotation');
+  const ori = rot.content[0];
+  assert.deepEqual(ori.content, ['id_ap_orientation', 0, 132]);
+  assert.equal(ori.type, 'dropdown');
+  assert.deepEqual(ori.options.map(o => o[1]), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(ori.options[4][0], '180° (Flipped)');
+  assert.equal(await v.readItem(f, ori), 0);
+  for (const [, n] of ori.options) { await v.writeItem(f, ori, n); assert.equal(await v.readItem(f, ori), n); }
+  await v.writeItem(f, ori, 0);
+  const rv = rot.content.find(it => it.content[0] === 'id_pointer_rotation_val');
+  assert.equal(rv.type, 'range');
+  assert.deepEqual(rv.options, [0, 30]);
+  assert.ok(rot.content.some(it => it.content[0] === 'id_pointer_rotation_is_ccw'));
+  // every collapsible Settings section in index.html names a real section
+  const html = await (await import('node:fs/promises')).readFile(new URL('./index.html', import.meta.url), 'utf8');
+  const collapse = eval(html.match(/const COLLAPSE_SECS = new Set\((\[[^\]]*\])\)/)[1]);
+  const labels = new Set(def.menus.flatMap(m => m.content).map(sec => sec.label));
+  assert.ok(collapse.length > 0);
+  for (const name of collapse) assert.ok(labels.has(name), `COLLAPSE_SECS: no section "${name}"`);
+  assert.equal(await v.readItem(f, v.menuItems(def.menus).find(it => it.content[0] === 'id_ap_version')), 3);
+}
+
+// FakeAPlus custom control layer matches keymap.c _CONTROL (matrix order BL, TLL, TL, TR, TRR, BR, knob L, knob R)
+assert.deepEqual(new v.FakeAPlus({ custom: true }).keymap[2],
+  [0x7E1C, 0x7E00, 0x7E1D, 0x7E08, 0xAE, 0x7E03, 0x5262, 0x5262, ...Array(8).fill(1), 0xAA, 0xA9, 0xAA, 0xA9, 0, 0, 0, 0]);
+v.useFirmware(true, JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./firmware/aplus-viam.json', import.meta.url))).customKeycodes);
+assert.deepEqual(new v.FakeAPlus({ custom: true }).keymap[2].slice(0, 6).map(v.nameOf), ['AP_HAND', 'DPI Config', 'AP_LED', 'Sniper A Tg', 'KC_MPLY', 'Better DragSc Toggle']);
+
+// restorePlan: unknown cross-firmware names are skipped and counted, not thrown
+{
+  // stock backup (VIA names) into custom: PKC_* is unknown on custom
+  const sb = { layers: [['MS_BTN1', 'PKC_DRAG_SCROLL', 'KC_A', 'PKC_GESTURE', 0, 0, 0, 'TG(2)']], custom: false };
+  const p = v.restorePlan(sb, 3, 8);
+  assert.equal(p.length, 6); assert.equal(p.skipped, 2);
+  assert.deepEqual(p.map(x => x[3]), [0xD1, 4, 0, 0, 0, 0x5262]);
+  // custom backup into stock: AP_*/OS_* unknown on stock, TD() dropped as foreign
+  v.useFirmware(false);
+  const cb = { layers: [['MS_BTN1', 'AP_FLICK', 'OS_COPY', 'TD(0)', 'KC_B', 'NOT_A_KEY', 'KC_C', 'KC_D']], custom: true };
+  const q = v.restorePlan(cb, 1, 8);
+  assert.deepEqual(q.map(x => x[3]), [0xD1, 5, 6, 7]); assert.equal(q.skipped, 4);
+  // VIA file without a custom flag: only unknown names are skipped
+  const vf = v.restorePlan({ layers: [['KC_A', 'BOGUS', 0x7E44]] }, 1, 8);
+  assert.equal(vf.length, 2); assert.equal(vf.skipped, 1);
+  assert.equal(v.restorePlan(stockBackup, 3, 8).skipped, 0);
+}
+v.useFirmware(false);
+
 console.log('ok');

@@ -6,7 +6,11 @@
     #endif // defined(PLOOPY_MSGESTURE_ENABLE)
 
   report_mouse_t pointing_device_task_aplus(report_mouse_t mouse_report);
+  void ap_orient_report(report_mouse_t *r);
   report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
+        // First, so the cursor, better_dragscroll and mouse_gesture wiggles all see the rotated ball.
+        // drashna's flicks run earlier (module stage) and rotate in pointing_device_gestures_trigger.
+        ap_orient_report(&mouse_report);
         #if defined(BETTER_DRAGSCROLL)
             #if defined(PLOOPY_MSGESTURE_ENABLE)
                 pointing_device_task_mouse_gesture(mouse_report);

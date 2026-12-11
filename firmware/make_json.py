@@ -52,6 +52,18 @@ def r(label, name, vid, lo, hi):
 def t(label, name, vid):
     return {'label': label, 'type': 'toggle', 'content': [name, 0, vid]}
 
+# Rotation: software orientation in 45 degree steps first, then the sensor's fine tilt (PMW_ROTATION_LIMIT 30).
+for m in menus:
+    for sec in m['content']:
+        if sec.get('label') == 'Rotation':
+            for it in sec['content']:
+                if it['content'][0] == 'id_pointer_rotation_val':
+                    it.update(label='Fine tilt (0–30°)', type='range', options=[0, 30])
+            sec['content'].insert(0, {'label': 'Orientation', 'type': 'dropdown', 'content': ['id_ap_orientation', 0, 132],
+                'options': [['0° (Normal)', 0], ['45° CW', 1], ['90° CW', 2], ['135° CW', 3], ['180° (Flipped)', 4],
+                            ['225° CW', 5], ['270° CW (90° CCW)', 6], ['315° CW (45° CCW)', 7]],
+                'showIf': '{id_ap_version} >= 3'})
+
 menus.insert(0, {'label': 'A+', 'content': [
     {'label': 'Hand and lights', 'content': [
         t('Left-hand mode (mirror every layer)', 'id_ap_left_handed', 120),
@@ -91,7 +103,7 @@ td = [{'label': f'Tap dance {i + 1}  (key TD({i + 1}); normal, mouse or media ke
 combos = [{'label': 'Combo timing', 'content': [
     {'label': 'Keys must be pressed within (ms)', 'type': 'range', 'options': [10, 500], 'content': ['id_ap_combo_term', 0, 142]}]}]
 combos += [{'label': f'Combo {i + 1}: press these buttons together', 'content': [
-    *[k(f'Button with key', f'id_ap_combo{i}_k{j}', 141, i, j) for j in range(4)],
+    *[k(f'Key {j + 1}', f'id_ap_combo{i}_k{j}', 141, i, j) for j in range(4)],
     k('Sends', f'id_ap_combo{i}_out', 141, i, 4),
 ]} for i in range(8)]
 colour_names = ['Layer 0', 'Layer 1', 'Layer 2', 'Layer 3', 'Layer 4', 'Layer 5', 'Layer 6', 'Layer 7', 'Flick held', 'Confirm blink']

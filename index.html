@@ -7,47 +7,55 @@
 <style>
 :root { --bg:#111410; --card:#181c15; --card2:#20251c; --line:#2a2f25; --fg:#e7ebe0; --muted:#9aa290; --faint:#6f7766;
   --lime:#b6f23a; --err:#ff8a80; --nav:#62d0ff; --media:#ffb547; --fn:#c79bff;
-  --mono:"JetBrains Mono",ui-monospace,monospace; --body:"Inter",system-ui,sans-serif; color-scheme: dark; }
+  --mono:"JetBrains Mono",ui-monospace,monospace; --body:"Inter",system-ui,sans-serif; color-scheme: dark; accent-color: var(--lime); }
 @media (prefers-color-scheme: light) { :root { --bg:#f3f4ef; --card:#fff; --card2:#eceee6; --line:#d6d9cf; --fg:#1b1e17;
   --muted:#5d6455; --faint:#8a9380; --lime:#4c7a00; --err:#b3261e; color-scheme: light; } }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 var(--body); }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 var(--body); -webkit-font-smoothing: antialiased; }
 header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-header h1 { font-size: 18px; margin: 0; }
-#status { color: var(--muted); flex: 1; }
+header h1 { font-size: 17px; margin: 0; letter-spacing: -.01em; }
+#status { color: var(--muted); flex: 1; min-width: 12em; }
 #status.err { color: var(--err); }
-button { font: inherit; background: var(--card2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button { font: inherit; background: var(--card2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; transition: border-color .12s, background .12s; }
 button:hover { border-color: var(--lime); }
-button.primary { background: var(--lime); color: #111; border-color: var(--lime); font-weight: 600; }
+button.primary { background: var(--lime); color: var(--bg); border-color: var(--lime); font-weight: 600; }
 button.danger:hover { border-color: var(--err); color: var(--err); }
 button:disabled { opacity: .4; cursor: default; }
+:is(button, input, select, textarea, summary, .btn):focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 nav.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
 nav.tabs button { border-radius: 999px; padding: 4px 12px; }
-nav.tabs button.on { background: var(--fg); color: var(--bg); }
-main { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 20px; max-width: 1200px; margin: auto; }
+nav.tabs button.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+nav.sub { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; margin-bottom: 14px; background: var(--card2); border: 1px solid var(--line); border-radius: 10px; }
+nav.sub button { border: 0; background: none; border-radius: 7px; padding: 5px 12px; color: var(--muted); }
+nav.sub button.on { background: var(--card); color: var(--fg); box-shadow: 0 1px 3px #0005; }
+main { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 20px; max-width: 1200px; margin: auto; align-items: start; }
 @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .muted { color: var(--muted); } .small { font-size: 12px; }
 #device { position: relative; height: 380px; margin-top: 12px; }
 .btn { position: absolute; border: 2px solid var(--line); background: var(--card2); border-radius: 10px; display: flex;
-  flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 4px; cursor: pointer; overflow: hidden; }
+  flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 4px; cursor: pointer; overflow: hidden; transition: border-color .12s; }
+.btn:hover { border-color: var(--faint); }
 .btn b { font-size: 13px; word-break: break-word; }
 .btn span { font-size: 10px; color: var(--muted); }
 .btn.sel { border-color: var(--lime); box-shadow: 0 0 0 2px var(--lime) inset; }
-.btn.down { background: var(--lime); color: #111; }
-.btn.down span { color: #333; }
+body.picking .btn.sel { border-color: var(--line); box-shadow: none; } /* a Settings field is being edited, not this button */
+.btn.down { background: var(--lime); color: var(--bg); }
+.btn.down span { color: var(--bg); }
 .ball { position: absolute; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #e66, #822); opacity: .8; pointer-events: none; }
-.knob { position: absolute; border-radius: 6px; background: repeating-linear-gradient(90deg, var(--line) 0 3px, var(--card2) 3px 6px); pointer-events: none; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; box-shadow: 0 0 0 1px #0006; }
 #info { margin-top: 12px; font-family: var(--mono); font-size: 12px; color: var(--muted); min-height: 3em; }
 .keys { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
 .keys button { min-width: 44px; padding: 6px 8px; font-size: 13px; }
 .keys.wide button { min-width: 110px; }
-h3 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+h3 { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 label.chip { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; cursor: pointer; user-select: none; }
 label.chip:has(input:checked) { border-color: var(--lime); color: var(--lime); }
-label.chip input { display: none; }
-input[type=text], textarea, select { font: 13px var(--mono); background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+label.chip:has(input:focus-visible) { outline: 2px solid var(--lime); outline-offset: 2px; }
+label.chip input { position: absolute; opacity: 0; pointer-events: none; }
+input[type=text], input[type=search], textarea, select { font: 13px var(--mono); background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+#keyfilter { width: 100%; margin-bottom: 10px; font-family: var(--body); font-size: 14px; padding: 8px 10px; }
 textarea { width: 100%; resize: vertical; min-height: 34px; }
 .macro { display: grid; grid-template-columns: 40px 1fr; gap: 8px; align-items: start; margin-bottom: 6px; }
 .macro b { font-family: var(--mono); padding-top: 8px; }
@@ -61,12 +69,36 @@ ul { padding-left: 18px; margin: 6px 0; }
 .knobs { grid-template-columns: repeat(2, 64px); }
 .btn.vk { position: relative; height: 52px; padding: 2px; }
 .btn.vk span { font-size: 12px; }
-details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
-summary { cursor: pointer; font-weight: 600; }
-.srow { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 4px 0; }
-.srow input[type=text] { width: 14em; }
+.picker { position: sticky; top: 8px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--lime); color: var(--bg); border-radius: 10px; padding: 8px 8px 8px 14px; margin-bottom: 12px; font-weight: 600; box-shadow: 0 4px 14px #0004; }
+.picker button { background: var(--bg); color: var(--fg); border-color: var(--bg); }
+.hint { margin: 0 0 12px; }
+.group { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 6px; margin: 0 0 10px; }
+.group h4 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+details.group { padding: 0; }
+details.group > summary { padding: 10px 14px; cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; }
+details.group > summary::before { content: '▸'; color: var(--faint); transition: transform .12s; }
+details.group[open] > summary::before { transform: rotate(90deg); }
+details.group > summary .sum { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+details.group > .srow { margin: 0 14px; }
+details.group[open] { padding-bottom: 6px; }
+.srow { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+.group h4 + .srow, summary + .srow { border-top: 0; }
+.srow > span:first-child { min-width: 0; }
+.srow input[type=range] { width: 8.5em; vertical-align: middle; }
+#settingsbox.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; align-items: start; }
+#settingsbox.cols > .hint, #settingsbox.cols > .info { grid-column: 1 / -1; margin: 0; }
+#settingsbox.cols > .group { margin: 0; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 2px 16px; }
+.swatches .srow { border-top: 0; border-bottom: 1px solid var(--line); }
+.badge { display: inline-block; min-width: 5.5em; margin-left: 8px; padding: 1px 6px; text-align: center; font: 12px var(--mono); background: var(--card2); border: 1px solid var(--line); border-radius: 6px; }
+.kfield { display: inline-flex; gap: 4px; align-items: center; }
 .keyslot { min-width: 9em; text-align: left; }
-.keyslot.empty { color: var(--muted); }
+.keyslot.empty { color: var(--muted); border-style: dashed; }
+.kclear { padding: 4px 9px; line-height: 1; color: var(--muted); }
+.kclear:hover { color: var(--err); border-color: var(--err); }
+.info p { margin: 4px 0 8px; }
+.mono { font-family: var(--mono); font-size: 12px; }
 ol.steps > li { margin-bottom: 12px; }
 </style>
 </head>
@@ -89,8 +121,10 @@ ol.steps > li { margin-bottom: 12px; }
 
   <section class="card">
     <nav class="tabs" id="pages" style="margin-bottom:14px"></nav>
+    <div id="picker" class="picker hidden" role="status"><span id="pickertext"></span><button id="pickercancel">Cancel</button></div>
 
     <div data-page="Keys">
+      <input type="search" id="keyfilter" placeholder="Search keys: label, QMK name or description" aria-label="Search keys">
       <nav class="tabs" id="groups" style="margin-bottom:10px"></nav>
       <div class="row" id="modrow">
         <span class="muted">Add</span>
@@ -105,7 +139,7 @@ ol.steps > li { margin-bottom: 12px; }
     </div>
 
     <div data-page="Layers" class="hidden">
-      <p class="muted small">Layer 0 is the base. Left-hand mode mirrors every layer left to right (buttons, knobs, flicks E↔W), so one layout works in either hand. Layer 2 is the control layer. ▽ falls through to the layer below.</p>
+      <p class="muted small" id="layerhelp"></p>
       <div id="layerkeys"></div>
       <h3>Hold for a layer, tap for a key</h3>
       <div class="row"><select id="ltlayer"></select><input type="text" id="ltkey" placeholder="KC_A" size="10"><button id="ltset">Set</button></div>
@@ -146,6 +180,7 @@ ol.steps > li { margin-bottom: 12px; }
     </div>
 
     <div data-page="Settings" class="hidden">
+      <nav class="sub hidden" id="stabs"></nav>
       <div id="settingsbox"><p class="muted">Connect an A+ with the custom firmware.</p></div>
     </div>
 
@@ -180,7 +215,7 @@ const el = (tag, props = {}, ...kids) => {
   Object.assign(e.dataset, dataset); e.append(...kids); return e;
 };
 
-let dev = null, pending = null, data = null, layer = 0, sel = 0, page = 'Keys', group = 'Letters', pollTimer = 0;
+let dev = null, pending = null, data = null, layer = 0, sel = 0, page = 'Keys', group = 'Letters';
 let def = null, vals = new Map(); // custom firmware: VIA definition and current setting values by id
 const BACKUP_KEY = 'aplus-backup-before-flash';
 const DIRS = ['East', 'South-East', 'South', 'South-West', 'West', 'North-West', 'North', 'North-East'];
@@ -188,6 +223,9 @@ const ARROWS = '→↘↓↙←↖↑↗';
 const KNOBS = ['Left knob up', 'Left knob down', 'Right knob up', 'Right knob down'];
 // sel is row*8+col: 0-7 buttons, 8-15 flicks (row 1), 16-19 knob ticks (row 2)
 const selName = i => i < 8 ? v.BUTTONS[i].label : i < 16 ? 'Flick ' + DIRS[i - 8] : KNOBS[i - 16];
+const layerNames = () => v.layerNames(!!data?.custom);
+// Clickable div (trackball buttons, flick and knob tiles): also works from the keyboard.
+const pressable = onclick => ({ onclick, tabIndex: 0, role: 'button', onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onclick(); } } });
 
 const status = (msg, err) => { $('#status').textContent = msg; $('#status').className = err ? 'err' : ''; };
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { status(e.message, true); } };
@@ -240,10 +278,15 @@ async function readSettings() {
     status('Reading settings… ' + vals.size);
     try { vals.set(id, await v.readItem(dev, it)); } catch {}
   }
-  // ids with several items (width depends on a range): read again with the item that is showing
+  await rereadShared();
+}
+// ids with several items (value width depends on another setting): read again with the item that is showing
+async function rereadShared() {
   for (const it of v.menuItems(def.menus)) if (sharedId(it) && v.showIf(it.showIf, vals)) try { vals.set(it.content[0], await v.readItem(dev, it)); } catch {}
 }
 const sharedId = it => v.menuItems(def.menus).filter(o => o.content[0] === it.content[0]).length > 1;
+// A setting that picks which of those items shows (Show DPI as, turbo Rate range)
+const affectsShared = id => v.menuItems(def.menus).some(o => sharedId(o) && (o.showIf || '').includes(`{${id}}`));
 
 navigator.hid?.addEventListener('disconnect', e => {
   if (pending?.hid === e.device) pending = null;
@@ -252,9 +295,17 @@ navigator.hid?.addEventListener('disconnect', e => {
 
 // ---- Drawing ----
 const U = 62;
+// Layer pills; on custom firmware each has a dot in that layer's LED colour.
+function drawLayerTabs() {
+  const dot = i => { const c = vals.get('id_ap_col' + i); return c == null ? '' : el('i', { className: 'dot', style: `background:${hsv2hex(c >> 8, c & 0xFF)}` }); };
+  $('#layers').replaceChildren(...layerNames().map((n, i) =>
+    el('button', { className: i === layer ? 'on' : '', onclick: () => { layer = i; draw(); } }, dot(i), `${i} ${n}`)));
+}
 function draw() {
-  $('#layers').replaceChildren(...v.LAYER_NAMES.map((n, i) =>
-    el('button', { textContent: `${i} ${n}`, className: i === layer ? 'on' : '', onclick: () => { layer = i; draw(); } })));
+  drawLayerTabs();
+  document.body.classList.toggle('picking', !!slot);
+  $('#picker').classList.toggle('hidden', !slot);
+  $('#pickertext').textContent = slot ? `Picking key for ${slot.label}` : '';
   const dv = $('#device');
   dv.replaceChildren(
     el('div', { className: 'ball', style: `left:${1.75 * U}px;top:${2.2 * U}px;width:${1.25 * U}px;height:${1.25 * U}px` }),
@@ -264,7 +315,7 @@ function draw() {
         className: 'btn' + (c === sel ? ' sel' : ''), dataset: { col: c },
         style: `left:${b.x * U}px;top:${b.y * U}px;width:${b.w * U - 6}px;height:${b.h * U - 6}px`,
         title: code == null ? b.label : v.tipOf(code),
-        onclick: () => { sel = c; slot = null; draw(); },
+        ...pressable(() => { sel = c; slot = null; draw(); }),
       }, el('b', { textContent: code == null ? '—' : v.labelOf(code) }), el('span', { textContent: b.label }));
     }));
   drawVirtual();
@@ -273,13 +324,13 @@ function draw() {
     `${selName(sel)}, layer ${layer}: ${v.nameOf(code)}  (0x${code.toString(16).toUpperCase().padStart(4, '0')})`;
   $('#stockinfo').classList.toggle('hidden', !!data?.custom);
   $('#pages').replaceChildren(...pageList().map(p =>
-    el('button', { textContent: p, className: p === page ? 'on' : '', onclick: () => { page = p; slot = null; draw(); } })));
+    el('button', { textContent: p, className: p === page ? 'on' : '', onclick: () => { page = p; if (!PICKERS.includes(p)) slot = null; draw(); } })));
   document.querySelectorAll('[data-page]').forEach(e => e.classList.toggle('hidden', e.dataset.page !== page));
   drawKeys(); drawLayers();
   if (page === 'Macros') drawMacros();
-  clearInterval(pollTimer);
-  if (page === 'Test' && dev) pollTimer = setInterval(guard(poll), 40);
+  schedulePoll();
 }
+const PICKERS = ['Keys', 'Layers', 'Any']; // pages a Settings key field can be filled from
 
 // Test tab only on custom firmware: stock does not report button state
 const pageList = () => ['Keys', 'Layers', 'Macros', 'Any', ...data?.custom ? ['Test'] : [], 'Device', ...data?.custom ? ['Settings'] : [], 'Flash'];
@@ -289,7 +340,7 @@ const groupList = () => [...new Set(v.KEYS.map(k => k.group)), 'Macros'];
 function drawVirtual() {
   const vk = (i, arrow, title) => {
     const code = data.keymap[layer][i];
-    return el('div', { className: 'btn vk' + (i === sel ? ' sel' : ''), title: title + ': ' + v.tipOf(code), onclick: () => { sel = i; slot = null; draw(); } },
+    return el('div', { className: 'btn vk' + (i === sel ? ' sel' : ''), title: title + ': ' + v.tipOf(code), ...pressable(() => { sel = i; slot = null; draw(); }) },
       el('span', { textContent: arrow }), el('b', { textContent: v.labelOf(code) }));
   };
   if (!data?.custom) return $('#virt').replaceChildren();
@@ -300,17 +351,23 @@ function drawVirtual() {
     el('div', {}, el('h3', { textContent: 'Knob ticks' }), el('div', { className: 'knobs' },
       ...KNOBS.map((n, i) => vk(16 + i, ['L ↑', 'L ↓', 'R ↑', 'R ↓'][i], n)))));
 }
+// Key palette: one group, or with a search term every group's matches (label, QMK name or tooltip).
 function drawKeys() {
+  const q = $('#keyfilter').value.trim().toLowerCase();
+  $('#groups').classList.toggle('hidden', !!q);
   $('#groups').replaceChildren(...groupList().map(g =>
     el('button', { textContent: g, className: g === group ? 'on' : '', onclick: () => { group = g; draw(); } })));
-  const basicGroup = !['Ploopy', 'Special', 'Macros'].includes(group);
-  $('#modrow').classList.toggle('hidden', !basicGroup);
-  const keys = group === 'Macros'
-    ? Array.from({ length: data?.macroCount || 16 }, (_, i) => ({ code: 0x7700 + i, label: 'M' + i, tip: data?.macros[i] || '(empty)' }))
-    : v.KEYS.filter(k => k.group === group);
-  $('#keylist').replaceChildren(el('div', { className: 'keys' + (['Ploopy', 'Special', 'Media', 'Mouse'].includes(group) ? ' wide' : '') },
-    ...keys.map(k => el('button', { textContent: k.label, title: k.tip || k.name, onclick: () => assign(basicGroup ? withMods(k.code) : k.code) }))));
+  const macros = Array.from({ length: data?.macroCount || 16 }, (_, i) => ({ code: 0x7700 + i, name: 'M' + i, label: 'M' + i, tip: data?.macros[i] || '(empty)', group: 'Macros' }));
+  const keys = [...v.KEYS, ...macros].filter(k => q ? [k.label, k.name, k.tip].some(t => t?.toLowerCase().includes(q)) : k.group === group);
+  const basic = g => !['Ploopy', 'Special', 'Macros'].includes(g);
+  $('#modrow').classList.toggle('hidden', !keys.some(k => basic(k.group)));
+  const btn = k => el('button', { textContent: k.label, title: [k.tip, k.name].filter(Boolean).join(' · '), onclick: () => assign(basic(k.group) ? withMods(k.code) : k.code) });
+  const groups = q ? [...new Set(keys.map(k => k.group))] : [group];
+  $('#keylist').replaceChildren(...!keys.length ? [el('p', { className: 'muted small', textContent: `No key matches "${q}". The Any tab takes any QMK keycode.` })]
+    : groups.flatMap(g => [q ? el('h3', { textContent: g }) : '',
+      el('div', { className: 'keys' + (['Ploopy', 'Special', 'Media', 'Mouse'].includes(g) ? ' wide' : '') }, ...keys.filter(k => k.group === g).map(btn))]));
 }
+$('#keyfilter').oninput = drawKeys;
 
 function withMods(code) {
   let m = 0;
@@ -321,11 +378,17 @@ function withMods(code) {
 
 const OPS = [['MO', 'Hold for'], ['TG', 'Toggle'], ['TO', 'Switch to'], ['TT', 'Tap-toggle'], ['OSL', 'Next key on'], ['DF', 'Set default']];
 function drawLayers() {
+  const names = layerNames();
+  $('#layerhelp').textContent = data?.custom
+    ? 'Layer 0 (Base) is always on. Left-hand mode mirrors every layer left to right (buttons, knobs, flicks E↔W), so one layout works in either hand. Layer 2 is the Control layer (the right knob button toggles it). ▽ falls through to the layer below.'
+    : 'Layer 0 is the right-hand layout. Layer 1 is the left-hand layout: Hand toggle turns it on, so left-hand changes go there. Layer 2 is the Control layer. ▽ falls through to the layer below.';
   $('#layerkeys').replaceChildren(...OPS.flatMap(([op, txt]) => [
     el('h3', { textContent: txt + ' layer' }),
-    el('div', { className: 'keys' }, ...v.LAYER_NAMES.map((n, i) =>
-      el('button', { textContent: i, title: n, onclick: () => assign(v.parseKeycode(`${op}(${i})`)) })))]));
-  if (!$('#ltlayer').options.length) $('#ltlayer').append(...v.LAYER_NAMES.map((n, i) => el('option', { value: i, textContent: `${i} ${n}` })));
+    el('div', { className: 'keys' }, ...names.map((n, i) =>
+      el('button', { textContent: i, title: `${op}(${i}) · ${n}`, onclick: () => assign(v.parseKeycode(`${op}(${i})`)) })))]));
+  const lt = $('#ltlayer'), keep = lt.value;
+  lt.replaceChildren(...names.map((n, i) => el('option', { value: i, textContent: `${i} ${n}` })));
+  if (keep) lt.value = keep;
 }
 
 function drawMacros() {
@@ -346,9 +409,23 @@ function meter() {
   } catch (e) { $('#macrometer').textContent = e.message; $('#macrometer').className = 'err'; }
 }
 
+// Test tab: one matrix read at a time, the next one scheduled after the reply, so reads never pile up.
+let pollTimer = 0, polling = false;
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (page !== 'Test' || !dev) return document.querySelectorAll('.btn.down').forEach(b => b.classList.remove('down'));
+  if (!polling) pollTimer = setTimeout(poll, 40); // a read in flight schedules the next one itself
+}
 async function poll() {
-  const m = await v.readMatrix(dev);
-  document.querySelectorAll('.btn[data-col]').forEach(b => b.classList.toggle('down', !!(m >> b.dataset.col & 1)));
+  const d = dev;
+  if (page !== 'Test' || !d) return;
+  polling = true;
+  try {
+    const m = await v.readMatrix(d);
+    if (page === 'Test' && dev === d) document.querySelectorAll('.btn[data-col]').forEach(b => b.classList.toggle('down', !!(m >> b.dataset.col & 1)));
+  } catch (e) { polling = false; return status(e.message, true); } // stop on error; reopen the tab to retry
+  polling = false;
+  schedulePoll();
 }
 
 // ---- Actions ----
@@ -385,24 +462,35 @@ $('#export').onclick = () => {
   if (!data) return status('Connect the A+ first.', true);
   download(backupFile(), 'aplus-backup.json');
 };
-const backupFile = () => ({ name: 'Ploopy A+ Trackball', vendorProductId: v.VID * 65536 + v.PID,
+const backupFile = () => ({ name: 'Ploopy A+ Trackball', vendorProductId: v.VID * 65536 + v.PID, custom: data.custom,
   macros: data.macros, layers: data.keymap.map(l => l.map(v.nameOf)) });
+const padMacros = m => [...m, ...Array(data.macroCount).fill('')].slice(0, data.macroCount);
+// Writes a backup's keys (restorePlan: skips what this firmware cannot take) and macros. Returns how many keys were skipped.
+async function restoreBackup(b) {
+  const plan = v.restorePlan(b, data.rows, data.layers), km = data.keymap.map(l => [...l]);
+  for (const [l, r, c, code] of plan) km[l][r * v.COLS + c] = code;
+  await v.writeKeymap(dev, km);
+  if (b.macros) await v.writeMacros(dev, padMacros(b.macros), data.macroSize);
+  return plan.skipped;
+}
+const skippedNote = n => n ? `, ${n} key${n > 1 ? 's' : ''} skipped (other firmware)` : '';
 const download = (file, name) => {
   const href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
   el('a', { href, download: name }).click(); setTimeout(() => URL.revokeObjectURL(href), 1000);
 };
 $('#import').onclick = () => $('#file').click();
 $('#file').onchange = guard(async e => {
-  const f = JSON.parse(await e.target.files[0].text()); e.target.value = '';
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return; // picker cancelled
   if (!dev) return status('Connect the A+ first.', true);
-  const keymap = f.layers.slice(0, data.layers).map(l => l.slice(0, data.rows * v.COLS).map(k => typeof k === 'number' ? k : v.parseKeycode(k)));
+  const f = JSON.parse(await file.text());
+  if (!Array.isArray(f.codes ?? f.layers)) throw new Error('Not an A+ or VIA backup file (no layers).');
+  const plan = v.restorePlan(f, data.rows, data.layers);
   if (f.macros) v.encodeMacros(f.macros); // throws before anything is written if a macro is bad
-  if (!confirm(`Overwrite ${keymap.length} layers${f.macros ? ' and all macros' : ''} on the A+?`)) return;
-  const km = data.keymap.map(l => [...l]);
-  keymap.forEach((l, li) => l.forEach((c, i) => km[li][i] = c));
-  await v.writeKeymap(dev, km);
-  if (f.macros) await v.writeMacros(dev, [...f.macros, ...Array(16).fill('')].slice(0, data.macroCount), data.macroSize);
-  await load(dev, 'Backup loaded');
+  const skip = plan.skipped ? ` ${plan.skipped} key${plan.skipped > 1 ? 's' : ''} from other firmware will be skipped.` : '';
+  if (!confirm(`Overwrite ${plan.length} keys${f.macros ? ' and all macros' : ''} on the A+?${skip}`)) return;
+  const n = await restoreBackup(f);
+  await load(dev, 'Backup loaded' + skippedNote(n));
 });
 const danger = (q, bytes, after) => guard(async () => {
   if (!dev) return status('Connect the A+ first.', true);
@@ -424,7 +512,11 @@ $('#boot').onclick = guard(async () => {
   if (confirm('Put the A+ in bootloader mode? It stops working as a mouse until you unplug and replug it.')) await bootloader();
 });
 
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && slot) { slot = null; page = 'Settings'; draw(); status('Cancelled.'); } });
+// Settings key field: pick from Keys, Layers or Any. Esc, Cancel, a trackball button or another page ends it.
+function startPick(it, label) { slot = { it, label }; page = 'Keys'; draw(); status(`Pick a key for ${label}. Esc cancels.`); }
+function cancelPick() { if (!slot) return; slot = null; page = 'Settings'; draw(); status('Cancelled.'); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && slot) cancelPick(); });
+$('#pickercancel').onclick = cancelPick;
 // QMK hue/sat (0-255) <-> colour input, at full brightness
 function hsv2hex(h, s) {
   const f = n => { const k = (n + h / 255 * 6) % 6; return Math.round(255 * (1 - s / 255 * Math.max(0, Math.min(k, 4 - k, 1)))); };
@@ -438,40 +530,125 @@ function hex2hs(hex) {
   return h << 8 | Math.round(mx ? d / mx * 255 : 0);
 }
 
-// ---- Settings tab (custom firmware): VIA menu definition rendered generically ----
+// ---- Settings tab (custom firmware): VIA menu definition rendered generically, sorted into sub-tabs ----
+const STABS = ['A+', 'Tap Dance', 'Combos', 'Lighting', 'Pointer & Drag', 'Advanced'];
+let stab = 'A+';
+// Sub-tab for a definition section; null = info only (shown in the Advanced info card). Unknown menus land in Advanced.
+function tabOf(menu, sec) {
+  if (menu === 'A+') return sec === 'Drag scroll' ? 'Pointer & Drag' : sec === 'About' ? null : 'A+';
+  if (menu === 'Tap dance') return 'Tap Dance';
+  if (menu === 'Combos' || menu === 'Lighting') return menu;
+  if (menu === 'Ploopy Settings') return ['Gestures', 'Task Switch', 'Turbo Clicker'].includes(sec) ? 'Advanced' : 'Pointer & Drag';
+  if (menu === 'Dragscroll Settings') return 'Pointer & Drag';
+  if (menu === 'Experience') return sec === 'Experience Options' ? 'Advanced' : null;
+  return 'Advanced';
+}
+// plodah's usevia.app workarounds (dummy dropdowns, "info only" values): never interactive here.
+const infoOnly = it => /info only/i.test(it.label) || /^id_(dummy|feature_\w*|firmware_version|config_size|mcu_type|sensor_type|turbo_fire_keycode_count|ap_version)$/.test(it.content[0]);
+const isDrag = (menu, sec) => menu === 'Dragscroll Settings' || (menu === 'A+' && sec === 'Drag scroll');
+const secTitle = l => l.replace(/\s*\(.*\)\s*$/, '').replace(/:.*$/, '');
+// Value badge next to a slider
+function fmt(it, n) {
+  const s = it.label + ' ' + it.content[0];
+  if (/div_[vh]$/.test(it.content[0])) return '÷' + n;
+  if (/brightness/i.test(s)) return `${n} / ${it.options[1]}`;
+  if (/\(x100\)/i.test(s)) return `${n} ×100`;
+  if (/degrees/i.test(s)) return n + '°';
+  if (/\bms\b|\(ms|term|delay|duration/i.test(s)) return n + ' ms';
+  if (/_tick$/.test(it.content[0])) return n + ' ticks';
+  return String(n);
+}
+const kc = id => vals.get(id) || 0;
+function tdSummary(sec) {
+  const n = sec.label.match(/\d+/)?.[0];
+  const set = sec.content.filter(it => it.type === 'keycode' && kc(it.content[0])).map(it => `${it.label}: ${v.labelOf(kc(it.content[0]))}`);
+  return [`Tap dance ${n} · TD(${n})`, set.join(', ') || '(unused)'];
+}
+function comboSummary(sec) {
+  const n = sec.label.match(/\d+/)?.[0];
+  const keys = sec.content.filter(it => /_k\d$/.test(it.content[0]) && kc(it.content[0])).map(it => v.labelOf(kc(it.content[0])));
+  const out = kc(sec.content.find(it => /_out$/.test(it.content[0]))?.content[0]);
+  if (!keys.length && !out) return [`Combo ${n}`, '(unused)'];
+  return [`Combo ${n}`, `${keys.join(' + ') || '?'} → ${out ? v.labelOf(out) : '?'}${keys.length < 2 || !out ? '  (needs 2+ keys and Sends)' : ''}`];
+}
+const COLLAPSE_SECS = new Set(['Sniper DPIs', 'Pointer Acceleration', 'Dragscroll on Lock', 'Other Activation', 'DragAction A', 'DragAction B', 'Gestures', 'Task Switch', 'Turbo Clicker', 'Experience Options']);
+// Sliders have no "off" value, so only toggles and key slots are counted.
+function secSummary(sec, items) {
+  const count = type => items.some(it => it.type === type) ? items.filter(it => it.type === type && vals.get(it.content[0])).length : null;
+  const on = count('toggle'), keys = count('keycode');
+  return [sec.label, [on != null && `${on} on`, keys != null && `${keys} keys set`].filter(Boolean).join(', ') || `${items.length} settings`];
+}
+function infoCard() {
+  const items = v.menuItems(def.menus), opt = id => {
+    const n = vals.get(id), it = items.find(o => o.content[0] === id && o.type === 'dropdown');
+    return n == null ? null : it?.options.find(o => o[1] === n)?.[0] ?? String(n);
+  };
+  const feats = items.filter(it => /^id_feature_/.test(it.content[0]) && vals.get(it.content[0]) === 1).map(it => it.label);
+  const line = [vals.has('id_ap_version') && `A+ FW v${vals.get('id_ap_version')}`, vals.has('id_firmware_version') && `Plodah v${vals.get('id_firmware_version')}`,
+    opt('id_mcu_type'), opt('id_sensor_type'), vals.get('id_config_size') && `${vals.get('id_config_size')} B config`].filter(Boolean).join(' · ');
+  return el('section', { className: 'group info' }, el('h4', { textContent: 'Firmware' }),
+    el('p', { className: 'mono', textContent: line || 'Unknown' }),
+    el('p', { className: 'small muted', textContent: 'Features: ' + (feats.join(', ') || 'none reported') }));
+}
+
 function buildSettings() {
   const box = $('#settingsbox');
+  $('#stabs').classList.toggle('hidden', !def?.menus);
   if (!def?.menus) return box.replaceChildren(el('p', { className: 'muted', textContent: data?.custom ? 'No settings definition found (firmware/aplus-viam.json).' : 'Connect an A+ with the custom firmware.' }));
-  const control = (it, id, secLabel) => {
+  $('#stabs').replaceChildren(...STABS.map(t => el('button', { textContent: t, className: t === stab ? 'on' : '', onclick: () => { stab = t; buildSettings(); } })));
+  const control = (it, id, title) => {
     const val = vals.get(id) ?? 0;
-    const ro = /info only/i.test(it.label) || /^id_(dummy|feature_|firmware_version|config_size|mcu_type|sensor_type|turbo_fire_keycode_count)/.test(id); // firmware ignores sets to these
-    const commit = async n => { await v.writeItem(dev, it, n); vals.set(id, n); sharedId(it) ? buildSettings() : refreshVis(); status(`Saved ${it.label}`); };
-    const save = guard(commit);
+    const save = guard(async n => {
+      await v.writeItem(dev, it, n); vals.set(id, n);
+      if (affectsShared(id)) await rereadShared();
+      it.type === 'keycode' || sharedId(it) || affectsShared(id) ? buildSettings() : refreshVis();
+      if (it.type === 'color') drawLayerTabs();
+      status(`Saved ${title} › ${it.label}`);
+    });
     if (it.type === 'toggle') return el('input', { type: 'checkbox', checked: !!val, onchange: e => save(+e.target.checked) });
     if (it.type === 'range') {
-      const out = el('span', { className: 'muted', textContent: val });
-      return el('span', {}, el('input', { type: 'range', min: it.options[0], max: it.options[1], value: val, disabled: ro,
-        oninput: e => { out.textContent = e.target.value; }, onchange: e => save(+e.target.value) }), ' ', out);
+      const out = el('output', { className: 'badge', textContent: fmt(it, val) });
+      return el('span', {}, el('input', { type: 'range', min: it.options[0], max: it.options[1], value: val, ariaLabel: it.label,
+        oninput: e => { out.textContent = fmt(it, +e.target.value); }, onchange: e => save(+e.target.value) }), out);
     }
-    if (it.type === 'dropdown') return el('select', { disabled: ro, onchange: e => save(+e.target.value) },
+    if (it.type === 'dropdown') return el('select', { onchange: e => save(+e.target.value) },
       ...it.options.map(([l, n]) => el('option', { value: n, textContent: l, selected: n === val })));
-    if (it.type === 'color') {
-      const hex = hsv2hex(val >> 8, val & 0xFF);
-      return el('input', { type: 'color', value: hex, onchange: e => save(hex2hs(e.target.value)) });
-    }
-    // Key fields: click, then pick from the key palette (same as the buttons). Right-click clears.
-    const label = `${secLabel} › ${it.label}`;
-    return el('button', { className: 'keyslot' + (val ? '' : ' empty'), textContent: val ? v.labelOf(val) : 'none', title: 'Click, then pick a key. Right-click clears.',
-      onclick: e => { e.preventDefault(); slot = { it, label }; page = 'Keys'; draw(); status(`Pick a key for ${label}. Esc cancels.`); },
-      oncontextmenu: e => { e.preventDefault(); save(0).then(buildSettings); } });
+    if (it.type === 'color') return el('input', { type: 'color', value: hsv2hex(val >> 8, val & 0xFF), onchange: e => save(hex2hs(e.target.value)) });
+    // Key fields: click, then pick from Keys, Layers or Any (same palette as the buttons). × or right-click clears.
+    const label = `${title} › ${it.label}`;
+    return el('span', { className: 'kfield' },
+      el('button', { className: 'keyslot' + (val ? '' : ' empty'), textContent: val ? v.labelOf(val) : 'none',
+        title: (val ? v.tipOf(val) + '. ' : '') + 'Click, then pick a key. Right-click clears.',
+        onclick: () => startPick(it, label), oncontextmenu: e => { e.preventDefault(); if (val) save(0); } }),
+      val ? el('button', { className: 'kclear', textContent: '×', title: 'Clear', ariaLabel: 'Clear ' + label, onclick: () => save(0) }) : '');
   };
-  box.replaceChildren(...def.menus.flatMap((m, mi) => [
-    el('h3', { textContent: m.label, dataset: { showif: m.showIf || '' } }),
-    ...m.content.map(sec => el('details', { open: openSecs.has(sec.label) || (mi === 0 && sec === m.content[0]),
-      ontoggle: e => e.target.open ? openSecs.add(sec.label) : openSecs.delete(sec.label), dataset: { showif: sec.showIf || '' } }, el('summary', { textContent: sec.label }),
-      ...sec.content.map(it => el('label', { className: 'srow', dataset: { showif: it.showIf || '' } },
-        el('span', { textContent: it.label }), control(it, it.content[0], sec.label))))),
-  ]));
+  const row = (it, title) => el(it.type === 'keycode' ? 'div' : 'label', { className: 'srow', dataset: { showif: it.showIf || '' } },
+    el('span', { textContent: it.label }), control(it, it.content[0], title));
+  const secs = def.menus.flatMap(m => m.content.map(sec => ({ m, sec, tab: tabOf(m.label, sec.label), items: sec.content.filter(it => !infoOnly(it)) })))
+    .filter(x => x.tab === stab && x.items.length);
+  if (stab === 'Pointer & Drag') secs.sort((a, b) => isDrag(a.m.label, a.sec.label) - isDrag(b.m.label, b.sec.label)); // pointer first, then every drag scroll section
+  const hints = {
+    'Tap Dance': 'Put TD(1)…TD(8) on a button (Keys › Ploopy). Fields take normal, mouse or media keys, MO() and TG().',
+    'Combos': 'QMK combos match keycodes, not buttons: press buttons whose keys are Key 1…Key 4 together. A combo needs 2+ keys and Sends.',
+  };
+  const showif = (m, sec) => [m.showIf, sec.showIf].filter(Boolean).map(e => `(${e})`).join(' && ');
+  box.classList.toggle('cols', ['A+', 'Pointer & Drag', 'Advanced'].includes(stab));
+  box.replaceChildren(
+    hints[stab] ? el('p', { className: 'muted small hint', textContent: hints[stab] }) : '',
+    ...secs.map(({ m, sec, items }) => {
+      const title = secTitle(sec.label), rows = items.map(it => row(it, title));
+      const sum = m.label === 'Tap dance' ? tdSummary(sec)
+        : m.label === 'Combos' && /\d/.test(sec.label) ? comboSummary(sec)
+        : COLLAPSE_SECS.has(sec.label) ? secSummary(sec, items) : null;
+      if (!sum) {
+        const body = m.label === 'Lighting' ? [el('div', { className: 'swatches' }, ...rows)] : rows;
+        return el('section', { className: 'group', dataset: { showif: showif(m, sec) } }, el('h4', { textContent: sec.label }), ...body);
+      }
+      return el('details', { className: 'group', open: openSecs.has(sec.label), dataset: { showif: showif(m, sec) },
+        ontoggle: e => e.target.open ? openSecs.add(sec.label) : openSecs.delete(sec.label) },
+        el('summary', {}, el('b', { textContent: sum[0] }), el('span', { className: 'sum', textContent: '— ' + sum[1] })), ...rows);
+    }),
+    stab === 'Advanced' ? infoCard() : '');
   refreshVis();
 }
 const refreshVis = () => document.querySelectorAll('#settingsbox [data-showif]').forEach(e =>
@@ -485,7 +662,7 @@ setDownload();
 
 function saveBackup() {
   if (!(dev instanceof HidDev)) throw new Error('Connect the real A+ first so its buttons and macros can be saved (not the demo).');
-  const file = { ...backupFile(), custom: data.custom, codes: data.keymap };
+  const file = { ...backupFile(), codes: data.keymap };
   localStorage.setItem(BACKUP_KEY, JSON.stringify(file));
   download(backupFile(), 'aplus-backup.json');
   status('Backup saved in this browser and downloaded.');
@@ -522,13 +699,9 @@ $('#freconnect').onclick = guard(connect);
 function offerRestore() { $('#frestore').classList.toggle('hidden', !localStorage.getItem(BACKUP_KEY) || !(dev instanceof HidDev)); }
 $('#frestorebtn').onclick = guard(async () => {
   if (!(dev instanceof HidDev)) return status('Connect the real A+ first (not the demo).', true);
-  const b = JSON.parse(localStorage.getItem(BACKUP_KEY));
-  const km = data.keymap.map(l => [...l]);
-  for (const [l, r, c, code] of v.restorePlan(b, data.rows, data.layers)) km[l][r * 8 + c] = code;
-  await v.writeKeymap(dev, km);
-  if (b.macros) await v.writeMacros(dev, [...b.macros, ...Array(16).fill('')].slice(0, data.macroCount), data.macroSize);
+  const n = await restoreBackup(JSON.parse(localStorage.getItem(BACKUP_KEY)));
   localStorage.removeItem(BACKUP_KEY);
-  await load(dev, 'Buttons and macros restored');
+  await load(dev, 'Buttons and macros restored' + skippedNote(n));
 });
 
 $('#settings').append(...v.KEYS.filter(k => k.group === 'Ploopy' && /Saved on/.test(k.tip))

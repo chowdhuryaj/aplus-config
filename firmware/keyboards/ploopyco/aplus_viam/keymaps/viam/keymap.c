@@ -152,11 +152,13 @@ typedef struct PACKED {
     bool     invert_r;
     uint16_t flick_threshold; // ball movement needed to register a flick
     bool     drag_lines;      // drag scroll in whole notches instead of smooth
+    uint8_t  orientation;     // 0-7: device turned clockwise by 45° steps (4 = upside down)
 } aplus_config_t;
 _Static_assert(sizeof(via_ploopystuff_config) <= APLUS_EE_OFFSET, "plodah block overlaps A+ block");
 _Static_assert(APLUS_EE_OFFSET + sizeof(aplus_config_t) <= APLUS_DYN_OFFSET, "A+ block overlaps tap dance block");
 
 static aplus_config_t ap;
+static bool aplus_ready; // set once keyboard_post_init_aplus has set up the RGB layers
 
 enum {
     id_ap_left_handed = 120,
@@ -171,12 +173,15 @@ enum {
     id_ap_flick_threshold,
     id_ap_version, // 130, read-only
     id_ap_drag_lines,
+    id_ap_orientation = 132,
 };
-#define APLUS_FW_VERSION 2
+#define APLUS_FW_VERSION 3
 
 static void ap_save(void) {
     eeconfig_update_user_datablock(&ap, APLUS_EE_OFFSET, sizeof(ap));
 }
+
+static void ap_apply_led(void);
 
 void eeconfig_init_aplus(void) {
     ap = (aplus_config_t){
@@ -184,13 +189,47 @@ void eeconfig_init_aplus(void) {
         .div_v = TMAG5273_VERTICAL_WHEEL_SPEED_DIV, .div_h = TMAG5273_HORIZONAL_WHEEL_SPEED_DIV,
         .lowres_tick = TMAG5273_LOWRES_TICK_SIZE, .key_tick = 240,
         .invert_l = false, .invert_r = false, .flick_threshold = POINTING_DEVICE_GESTURES_THRESHOLD,
-        .drag_lines = false,
+        .drag_lines = false, .orientation = 0,
     };
     // Stock A+ drag scroll speed (divisor 1.0 across, 0.3 down) in plodah's quarter units.
     ploopyvia_config.dragscroll_divisor_h = 4;
     ploopyvia_config.dragscroll_divisor_v = 1;
     ap_save();
     dyn_defaults();
+    // Apply the defaults now, so a reset at runtime takes effect without a replug.
+    swap_hands_off();
+    pointing_device_gestures_set_threshold(ap.flick_threshold);
+    if (aplus_ready) { // first boot runs this before rgblight_layers is set
+        ap_apply_led();
+        leds_refresh();
+    }
+}
+
+static int16_t sat16(int32_t v) { return v > INT16_MAX ? INT16_MAX : v < INT16_MIN ? INT16_MIN : v; }
+
+// Undo the device's clockwise turn: rotate the ball's (x, y) clockwise by 45° * orientation.
+// Screen coordinates (y down), so clockwise is x' = x cos - y sin, y' = x sin + y cos.
+void ap_orient_report(report_mouse_t *r) {
+    static int32_t acc_x, acc_y; // 45° step remainders in 1/32768 counts, so slow diagonals lose nothing
+    int32_t x = r->x, y = r->y, t;
+    for (uint8_t q = ap.orientation >> 1; q; q--) { t = x; x = -y; y = t; } // exact 90° steps
+    if (ap.orientation & 1) {
+        acc_x += (x - y) * 23170; // 23170 / 32768 = 1/sqrt(2)
+        acc_y += (x + y) * 23170;
+        x = acc_x / 32768; acc_x -= x * 32768;
+        y = acc_y / 32768; acc_y -= y * 32768;
+    }
+    r->x = sat16(x);
+    r->y = sat16(y);
+#if defined(COMMUNITY_MODULE_DRAGSCROLL_STRAIGHTEN_ENABLE)
+    // dragscroll_straighten ran on the unrotated ball; at 90° and 270° its axes are swapped.
+    // ponytail: at odd 45° steps both axes see equal motion, so straightening barely acts there.
+    if (ap.orientation & 2) {
+        bool c = drgstraight_cancel_x;
+        drgstraight_cancel_x = drgstraight_cancel_y;
+        drgstraight_cancel_y = c;
+    }
+#endif
 }
 
 static uint16_t u16(uint8_t *d) { return (uint16_t)d[0] << 8 | d[1]; }
@@ -216,6 +255,7 @@ void aplus_via_set(uint8_t id, uint8_t *d) {
         case id_ap_invert_l: ap.invert_l = d[0]; break;
         case id_ap_invert_r: ap.invert_r = d[0]; break;
         case id_ap_drag_lines: ap.drag_lines = d[0]; break;
+        case id_ap_orientation: ap.orientation = d[0] & 7; break;
         case id_ap_flick_threshold:
             ap.flick_threshold = MAX(u16(d), 5);
             pointing_device_gestures_set_threshold(ap.flick_threshold);
@@ -238,6 +278,7 @@ void aplus_via_get(uint8_t id, uint8_t *d) {
         case id_ap_invert_l: d[0] = ap.invert_l; break;
         case id_ap_invert_r: d[0] = ap.invert_r; break;
         case id_ap_drag_lines: d[0] = ap.drag_lines; break;
+        case id_ap_orientation: d[0] = ap.orientation; break;
         case id_ap_flick_threshold: put16(d, ap.flick_threshold); break;
         case id_ap_version: d[0] = APLUS_FW_VERSION; break;
         case 0: d[0] = VIA_FIRMWARE_VERSION; break; // plodah's menus read this as id_firmware_version
@@ -260,8 +301,10 @@ static uint16_t virtual_keycode(uint8_t row, uint8_t col) {
     return keymap_key_to_keycode(layer_switch_get_layer(pos), pos);
 }
 
+// The gestures module runs before pointing_device_task_user, so it sees the unrotated ball.
+// Its directions 0-7 (E, SE, S, SW, W, NW, N, NE) step clockwise by 45°, like ap.orientation.
 void pointing_device_gestures_trigger(uint8_t direction) {
-    tap_virtual(1, direction);
+    tap_virtual(1, (direction + ap.orientation) & 7);
     blink(1);
 }
 
@@ -275,6 +318,8 @@ static bool host_hires(void) {
 static int16_t notch(void) { return host_hires() ? POINTING_DEVICE_HIRES_SCROLL_MULTIPLIER : 1; }
 static report_mouse_t wheel_pending; // wheel keys on buttons and flicks, sent with the next report
 static void add_scroll(report_mouse_t *r, uint16_t kc, int16_t amount);
+// One real notch with the next report. Wheel keys on buttons, flicks, combos and tap dances use this.
+void ap_wheel_notch(uint16_t kc) { add_scroll(&wheel_pending, kc, notch()); }
 
 static void tap_os(uint16_t mac, uint16_t other) {
     tap_code16(detected_host_os() == OS_MACOS || detected_host_os() == OS_IOS ? mac : other);
@@ -317,7 +362,7 @@ bool process_record_aplus(uint16_t keycode, keyrecord_t *record) {
         case MS_WHLR:
             // QMK mousekeys sends 1 unit, which is 1/120 notch on Windows. Send one real notch per press.
             // ponytail: no repeat while held; use a knob for continuous scrolling.
-            if (down) add_scroll(&wheel_pending, keycode, notch());
+            if (down) ap_wheel_notch(keycode);
             return false;
         case OS_COPY: if (down) tap_os(G(KC_C), C(KC_C)); return false;
         case OS_PASTE: if (down) tap_os(G(KC_V), C(KC_V)); return false;
@@ -408,8 +453,12 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
 
 // Drag scroll output in whole notches (Windows/Linux; elsewhere one unit already is a line).
 static void drag_to_lines(report_mouse_t *r) {
-    static int32_t acc_v, acc_h;
+    static int32_t  acc_v, acc_h;
+    static uint32_t last_move;
     if (!ap.drag_lines || !host_hires()) { acc_v = acc_h = 0; return; }
+    // A pause of 200 ms ends the drag: drop the remainder so the next drag starts from zero.
+    if (r->v || r->h) last_move = timer_read32();
+    else if (timer_elapsed32(last_move) >= 200) acc_v = acc_h = 0;
     int16_t n = notch();
     acc_v += r->v; r->v = acc_v / n * n; acc_v -= r->v;
     acc_h += r->h; r->h = acc_h / n * n; acc_h -= r->h;
@@ -465,6 +514,7 @@ void keyboard_post_init_aplus(void) {
     ap.lowres_tick = MAX(ap.lowres_tick, 16);
     ap.led_brightness = MIN(ap.led_brightness, 4);
     ap.flick_threshold = MAX(ap.flick_threshold, 5);
+    ap.orientation &= 7;
     if (ap.left_handed) swap_hands_on();
     pointing_device_gestures_set_threshold(ap.flick_threshold);
     dyn_init();
@@ -474,6 +524,7 @@ void keyboard_post_init_aplus(void) {
     rgblight_mode_noeeprom(RGBLIGHT_MODE_STATIC_LIGHT);
     ap_apply_led();
     leds_refresh();
+    aplus_ready = true;
 }
 
 /* ---------- Via: restart into the RP2040 bootloader (the page's Flash tab, command 0x0B) ---------- */

@@ -15,7 +15,9 @@ export const BUTTONS = [
   { label: 'Knob right', x: 2.5, y: 4.5, w: 1.75, h: 1.5 },
 ];
 
-export const LAYER_NAMES = ['Right-hand', 'Layer 1', 'Control', 'Layer 3', 'Layer 4', 'Layer 5', 'Layer 6', 'Layer 7'];
+// Stock: layer 1 is the left-hand layout (Hand toggle turns it on). Custom: left-hand mode mirrors every layer, layer 1 is free.
+export const layerNames = custom => [custom ? 'Base' : 'Right-hand', custom ? 'Layer 1' : 'Left-hand', 'Control', 'Layer 3', 'Layer 4', 'Layer 5', 'Layer 6', 'Layer 7'];
+export const LAYER_NAMES = layerNames(false);
 
 // [code, QMK name, label, group, tip?]
 export const KEYS = [];
@@ -59,7 +61,7 @@ for (let i = 1; i <= 24; i++) add('F-keys', i <= 12 ? 0x39 + i : 0x67 + i - 12, 
 const STOCK_PLOOPY = [[0x7E44, 'PKC_GESTURE', 'Flick gesture', 'Hold and flick the ball: 8 fixed commands (copy, paste, undo, desktops...)'],
  [0x7E45, 'PKC_DRAG_SCROLL', 'Drag scroll', 'Ball scrolls while held (or toggles, see Drag mode toggle)'],
  [0x7E47, 'PKC_BLINKY_DPI_CONFIG', 'DPI cycle', 'Cycles 600/900/1200/1600/2400, LEDs blink the step. Saved on the A+'],
- [0x7E40, 'PKC_TGL_MIRROR', 'Hand toggle', 'Switches right/left-hand mode (mirrors every layer). Saved on the A+'],
+ [0x7E40, 'PKC_TGL_MIRROR', 'Hand toggle', 'Switches right/left-hand mode (turns the left-hand layer 1 on or off). Saved on the A+'],
  [0x7E41, 'PKC_TGL_VERT_SCRL', 'V-knob arrows', 'Vertical knob: scroll or Up/Down arrows. Saved on the A+'],
  [0x7E42, 'PKC_TGL_HORIZ_SCRL', 'H-knob arrows', 'Horizontal knob: scroll or Left/Right arrows. Saved on the A+'],
  [0x7E43, 'PKC_TGL_DRAG_SCRL', 'Drag mode', 'Drag scroll key: hold or toggle. Saved on the A+'],
@@ -189,8 +191,8 @@ export function parseKeycode(s) {
   if (/^0x[0-9a-f]{1,4}$/i.test(s)) return parseInt(s, 16);
   const up = s.toUpperCase();
   if (byName.has(up) || byName.has(s)) return byName.get(up) ?? byName.get(s);
-  let m = up.match(/^(?:M|MACRO\()(\d+)\)?$/);
-  if (m) return 0x7700 + num(m[1], 15);
+  let m = up.match(/^(?:M|MACRO)(\d+)$|^MACRO\((\d+)\)$/);
+  if (m) return 0x7700 + num(m[1] ?? m[2], 15);
   m = up.match(/^(\w+)\((.*)\)$/);
   if (!m) throw new Error('Unknown key ' + s);
   const [, fn, rest] = m, a = args(rest);
@@ -405,14 +407,17 @@ export function showIf(expr, vals) {
   try { return !!new Function('return (' + e + ')')(); } catch { return true; }
 }
 
-// Flat key codes saved by "Save backup" -> writes [layer,row,col,code] that fit this device.
-// Custom user codes (0x7E00-0x7EFF) and tap dances (0x57xx) mean different things on stock, so they are skipped across firmware kinds.
+// Backup (codes, or VIA-style key names) -> writes [layer,row,col,code] that fit this device.
+// Skipped, counted in plan.skipped: names this firmware does not know (PKC_* on custom, AP_*/OS_* on stock), and
+// custom user codes (0x7E00-0x7EFF) and tap dances (0x57xx) across firmware kinds, since they mean different things there.
 export function restorePlan(b, rows, layers) {
-  const plan = [];
-  const flat = b.codes ?? b.layers.map(l => l.map(k => typeof k === 'number' ? k : parseKeycode(k)));
-  flat.slice(0, layers).forEach((l, li) => l.slice(0, rows * COLS).forEach((code, i) => {
-    if (b.custom !== undefined && b.custom !== rows > 1 && (code >= 0x7E00 && code < 0x7F00 || code >= 0x5700 && code < 0x5800)) return;
-    plan.push([li, i >> 3, i & 7, code]);
+  const plan = []; plan.skipped = 0;
+  const code = k => { if (typeof k === 'number') return k; try { return parseKeycode(k); } catch { return null; } };
+  const flat = b.codes ?? b.layers.map(l => l.map(code));
+  flat.slice(0, layers).forEach((l, li) => l.slice(0, rows * COLS).forEach((c, i) => {
+    const foreign = b.custom !== undefined && b.custom !== (rows > 1) && (c >= 0x7E00 && c < 0x7F00 || c >= 0x5700 && c < 0x5800);
+    if (c == null || foreign) return plan.skipped++;
+    plan.push([li, i >> 3, i & 7, c]);
   }));
   return plan;
 }
@@ -421,11 +426,20 @@ export function restorePlan(b, rows, layers) {
 export class FakeAPlus {
   constructor({ custom = false } = {}) {
     this.custom = custom;
-    this.values = new Map(); // custom settings by "channel,id" (extra bytes are ignored: ponytail, demo only)
-    if (custom) { // what the firmware reports: version 3, every feature built in
-      this.values.set('0,0', [3]);
-      this.values.set('0,130', [2]); // A+ firmware version: shows the drag scroll toggle
-      [235, 236, 237, 238, 239, 240, 242, 243, 244, 245, 246].forEach(id => this.values.set('0,' + id, [1]));
+    this.values = new Map(); // custom settings by "channel,id,index bytes", as the firmware keys them
+    if (custom) { // what the firmware reports and its defaults (keymap.c, aplus_dynamic.c, plodah's ploopy_via.h)
+      const set = (key, ...b) => this.values.set(key, b);
+      set('0,0', 3); // plodah menus version
+      set('0,130', 3); // A+ firmware version: shows the drag scroll and orientation settings
+      set('0,132', 0); // orientation 0° (keymap.c eeconfig_init_aplus)
+      [235, 236, 237, 238, 239, 240, 242, 243, 244, 245, 246].forEach(id => set('0,' + id, 1)); // every feature built in
+      set('0,250', 1); set('0,251', 2); // PMW3360, RP2040
+      set('0,121', 4); set('0,123', 4); set('0,124', 2); set('0,125', 480 >> 8, 480 & 0xFF); set('0,126', 0, 240); set('0,129', 0, 40);
+      set('0,142', 0, 50);
+      for (let i = 0; i < 8; i++) set(`0,140,${i},4`, 0, 200);
+      [[180, 220], [66, 240], [0, 255], [128, 255], [128, 255], [128, 255], [128, 255], [128, 255], [10, 250], [240, 250]]
+        .forEach(([h, s], i) => set(`0,143,${i}`, h, s)); // stock colours: NAVBLUE, NAVGREEN, RED, CYAN..., GESTUREYELLOW, OPTIONCHANGED
+      [6, 9, 12, 16, 24].forEach((d, i) => set(`0,31,${i}`, d)); // DPI presets x100
     }
     this.keymap = this.defaults();
     this.macro = new Uint8Array(3907);
@@ -436,12 +450,16 @@ export class FakeAPlus {
     const km = [
       this.custom ? [0xD1, 0xD4, 0xD5, 0x5700, 0xD2, 0xD3, 0x7E1B, 0x5262] : [0xD1, 0xD4, 0xD5, 0x7E45, 0xD2, 0xD3, 0x7E44, 0x5262],
       this.custom ? Array(8).fill(1) : [0xD3, 0xD2, 0x7E45, 0xD4, 0xD5, 0xD1, 0x5262, 0x7E44],
-      [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],
+      this.custom ? [0x7E1C, 0x7E00, 0x7E1D, 0x7E08, 0xAE, 0x7E03, 0x5262, 0x5262] // AP_HAND, KB_DPI_CONFIG, AP_LED, P_SNTGA, KC_MPLY, P_DRGTG
+        : [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],
       ...Array.from({ length: 5 }, () => Array(8).fill(1)),
     ];
     return !this.custom ? km : km.map((l, i) => [...l,
-      ...(i ? Array(16).fill(1) : [0x7E1E, 0x7E41, 0x7E40, 0x7E42, 0x7E1F, 0x7E43, 0x00AE, 0x7E44, 0xD9, 0xDA, 0xDB, 0xDC, 0, 0, 0, 0])]);
+      ...(i === 0 ? [0x7E1E, 0x7E41, 0x7E40, 0x7E42, 0x7E1F, 0x7E43, 0x00AE, 0x7E44, 0xD9, 0xDA, 0xDB, 0xDC, 0, 0, 0, 0]
+        : i === 2 ? [...Array(8).fill(1), 0xAA, 0xA9, 0xAA, 0xA9, 0, 0, 0, 0] : Array(16).fill(1))]); // control layer knobs: volume
   }
+  // Index bytes after the value id: tap dance / combo fields [slot, field], colours and DPI presets [slot].
+  static indexBytes(id) { return id === 140 || id === 141 ? 2 : id === 143 || id === 31 ? 1 : 0; }
   // keymap byte n (as in 0x12/0x13): which layer, key index and half of the code
   at(n) { const per = this.keymap[0].length * 2; return [this.keymap[n / per | 0], n % per >> 1, !(n & 1)]; }
   async cmd(req) {
@@ -464,10 +482,10 @@ export class FakeAPlus {
       case 0x13: for (let k = 0; k < c; k++) { const [l, i, hi] = this.at((a << 8 | b) + k); l[i] = hi ? req[4 + k] << 8 | l[i] & 0xFF : l[i] & 0xFF00 | req[4 + k]; } break;
       case 0x07: case 0x08: case 0x09: {
         if (!this.custom) { r[0] = 0xFF; break; }
-        const key = a + ',' + b;
+        const n = FakeAPlus.indexBytes(b), key = [...req.slice(1, 3 + n)].join(','); // [channel, id, ...index bytes]
         if (id === 0x08 && a === 0 && b === 232) { r[3] = 0; r[4] = 120; break; }
-        if (id === 0x07) this.values.set(key, req.slice(3));
-        if (id === 0x08) r.set(this.values.get(key) ?? [], 3); // get: value is stored from index 3 on
+        if (id === 0x07) this.values.set(key, [...req.slice(3 + n)]);
+        if (id === 0x08) r.set(this.values.get(key) ?? [], 3 + n); // get: value follows the index bytes
         break;
       }
       default: r[0] = 0xFF;

@@ -27,4 +27,5 @@ void dyn_defaults(void);
 void dyn_init(void);
 bool dyn_via_set(uint8_t id, uint8_t *d);
 bool dyn_via_get(uint8_t id, uint8_t *d);
-void leds_refresh(void); // keymap.c
+void leds_refresh(void);           // keymap.c
+void ap_wheel_notch(uint16_t kc); // keymap.c

@@ -23,14 +23,19 @@ static uint16_t td_active[AP_TD_COUNT]; // what finished() pressed, so reset() c
 static bool kc_plain(uint16_t kc) {
     return IS_QK_BASIC(kc) || IS_QK_MODS(kc);
 }
+// Wheel keys send one real notch (keymap.c); mousekeys would send 1/120 of one on Windows and Linux.
+static bool kc_wheel(uint16_t kc) {
+    return kc >= MS_WHLU && kc <= MS_WHLR;
+}
 static void kc_down(uint16_t kc) {
     if (IS_QK_MOMENTARY(kc)) layer_on(QK_MOMENTARY_GET_LAYER(kc));
     else if (IS_QK_TOGGLE_LAYER(kc)) layer_invert(QK_TOGGLE_LAYER_GET_LAYER(kc));
+    else if (kc_wheel(kc)) ap_wheel_notch(kc);
     else if (kc_plain(kc)) register_code16(kc);
 }
 static void kc_up(uint16_t kc) {
     if (IS_QK_MOMENTARY(kc)) layer_off(QK_MOMENTARY_GET_LAYER(kc));
-    else if (kc_plain(kc)) unregister_code16(kc);
+    else if (kc_plain(kc) && !kc_wheel(kc)) unregister_code16(kc);
 }
 
 static void td_finished(tap_dance_state_t *s, void *ud) {
@@ -45,7 +50,7 @@ static void td_finished(tap_dance_state_t *s, void *ud) {
     } else if (s->count == 2 && t->double_tap) {
         kc = t->double_tap;
     } else { // no action for this count: repeat the tap
-        for (uint8_t n = 1; n < s->count && kc_plain(t->tap); n++) tap_code16(t->tap);
+        for (uint8_t n = 1; n < s->count && kc_plain(t->tap); n++) kc_wheel(t->tap) ? ap_wheel_notch(t->tap) : tap_code16(t->tap);
         kc = t->tap;
     }
     td_active[i] = kc;
@@ -137,6 +142,7 @@ void dyn_defaults(void) {
     memset(&dyn, 0, sizeof(dyn));
     for (uint8_t i = 0; i < AP_TD_COUNT; i++) dyn.td[i].term = TAPPING_TERM;
     dyn.combo_term = COMBO_TERM;
+    combos_rebuild_later(); // a reset at runtime takes effect without a replug
     static const uint8_t stock[10][3] = {{HSV_NAVBLUE}, {HSV_NAVGREEN}, {HSV_RED}, {HSV_CYAN}, {HSV_CYAN},
                                          {HSV_CYAN}, {HSV_CYAN}, {HSV_CYAN}, {HSV_GESTUREYELLOW}, {HSV_OPTIONCHANGED}};
     for (uint8_t i = 0; i < 10; i++) {
