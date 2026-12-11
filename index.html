@@ -65,6 +65,8 @@ details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; 
 summary { cursor: pointer; font-weight: 600; }
 .srow { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 4px 0; }
 .srow input[type=text] { width: 14em; }
+.keyslot { min-width: 9em; text-align: left; }
+.keyslot.empty { color: var(--muted); }
 ol.steps > li { margin-bottom: 12px; }
 </style>
 </head>
@@ -350,8 +352,16 @@ async function poll() {
 }
 
 // ---- Actions ----
+const openSecs = new Set(); // Settings sections the user opened, kept across redraws
+let slot = null; // a Settings key field waiting for a pick from the palette
 async function assign(code) {
   if (!dev) return status('Connect the A+ first.', true);
+  if (slot) {
+    const { it, label, done } = slot; slot = null;
+    await v.writeItem(dev, it, code); vals.set(it.content[0], code);
+    page = 'Settings'; buildSettings(); draw(); done?.();
+    return status(`Saved: ${label} = ${v.labelOf(code)}`);
+  }
   await v.writeKey(dev, layer, sel >> 3, sel & 7, code);
   data.keymap[layer][sel] = code;
   status(`Saved: ${selName(sel)} on layer ${layer} = ${v.labelOf(code)}`);
@@ -399,6 +409,20 @@ $('#resetkeys').onclick = danger('Reset every layer to the Ploopy default keymap
 $('#resetmacros').onclick = danger('Erase all 16 macros?', [0x10], 'Macros cleared');
 $('#boot').onclick = danger('Put the A+ in bootloader mode? It stops working as a mouse until you unplug and replug it.', [0x0B]);
 
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && slot) { slot = null; page = 'Settings'; draw(); status('Cancelled.'); } });
+// QMK hue/sat (0-255) <-> colour input, at full brightness
+function hsv2hex(h, s) {
+  const f = n => { const k = (n + h / 255 * 6) % 6; return Math.round(255 * (1 - s / 255 * Math.max(0, Math.min(k, 4 - k, 1)))); };
+  return '#' + [5, 3, 1].map(n => f(n).toString(16).padStart(2, '0')).join('');
+}
+function hex2hs(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  let h = !d ? 0 : mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = Math.round(((h + 6) % 6) / 6 * 255) & 0xFF;
+  return h << 8 | Math.round(mx ? d / mx * 255 : 0);
+}
+
 // ---- Settings tab (custom firmware): VIA menu definition rendered generically ----
 function buildSettings() {
   const box = $('#settingsbox');
@@ -415,14 +439,21 @@ function buildSettings() {
     }
     if (it.type === 'dropdown') return el('select', { disabled: /info only/i.test(it.label) || id === 'id_dummy', onchange: e => save(+e.target.value) },
       ...it.options.map(([l, n]) => el('option', { value: n, textContent: l, selected: n === val })));
-    const out = el('span', { className: 'muted', textContent: v.labelOf(val) });
-    return el('span', {}, el('input', { type: 'text', value: v.nameOf(val), spellcheck: false, onchange: guard(async e => {
-      const n = v.parseKeycode(e.target.value); await commit(n); out.textContent = v.labelOf(n);
-    }) }), ' ', out);
+    if (it.type === 'color') {
+      const hex = hsv2hex(val >> 8, val & 0xFF);
+      return el('input', { type: 'color', value: hex, onchange: e => save(hex2hs(e.target.value)) });
+    }
+    // Key fields: click, then pick from the key palette (same as the buttons). Right-click clears.
+    const label = `${sectionOf(it)} › ${it.label}`;
+    return el('button', { className: 'keyslot' + (val ? '' : ' empty'), textContent: val ? v.labelOf(val) : 'none', title: 'Click, then pick a key. Right-click clears.',
+      onclick: e => { e.preventDefault(); slot = { it, label }; page = 'Keys'; draw(); status(`Pick a key for ${label}. Esc cancels.`); },
+      oncontextmenu: e => { e.preventDefault(); save(0).then(buildSettings); } });
   };
-  box.replaceChildren(...def.menus.flatMap(m => [
+  const sectionOf = it => def.menus.flatMap(m => m.content).find(sec => sec.content.includes(it))?.label || '';
+  box.replaceChildren(...def.menus.flatMap((m, mi) => [
     el('h3', { textContent: m.label, dataset: { showif: m.showIf || '' } }),
-    ...m.content.map(sec => el('details', { open: true, dataset: { showif: sec.showIf || '' } }, el('summary', { textContent: sec.label }),
+    ...m.content.map(sec => el('details', { open: openSecs.has(sec.label) || (mi === 0 && sec === m.content[0]),
+      ontoggle: e => e.target.open ? openSecs.add(sec.label) : openSecs.delete(sec.label), dataset: { showif: sec.showIf || '' } }, el('summary', { textContent: sec.label }),
       ...sec.content.map(it => el('label', { className: 'srow', dataset: { showif: it.showIf || '' } },
         el('span', { textContent: it.label }), control(it, it.content[0]))))),
   ]));

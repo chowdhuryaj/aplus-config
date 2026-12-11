@@ -12,6 +12,8 @@ Open: https://chowdhuryaj.github.io/aplus-config/ in Chrome or Edge, click Conne
 ## Custom firmware (`firmware/`)
 Ploopy's A+ firmware plus [plodah's Via menus](https://github.com/plodah/ploopy_viamenus) (DPI presets, sniper, drag scroll options, acceleration, rotation, drag actions, task switcher, turbo fire, Morse, wiggle gestures; no mouse jiggler), and:
 - Per-layer knob turns and per-layer flick gestures: matrix rows 1-2 are virtual keys, so they edit like buttons. A knob key set to a wheel key scrolls smoothly.
+- 8 tap dances (tap, hold, double tap, tap-then-hold, own timing) and 8 combos, edited in Settings; put TD(1)..TD(8) on a button.
+- LED colour per layer plus flick and confirm-blink colours.
 - A+ settings in Via menus: left-hand mode, LED brightness, knob speeds and directions, flick distance.
 - `aplus-viam.json` also works in usevia.app (Design tab, load the file).
 

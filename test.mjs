@@ -65,7 +65,8 @@ assert.equal(v.labelOf(0x7E00), 'DPI');
 assert.equal(v.nameOf(0x7E41), 'OS_PASTE');
 assert.equal(v.parseKeycode('OS_COPY'), 0x7E40);
 assert.equal(v.labelOf(0x5700), 'Drag scroll');
-assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 6);
+assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 6 + 8);
+assert.equal(v.parseKeycode('TD(2)'), 0x5702);
 v.useFirmware(false);
 assert.equal(v.nameOf(0x7E41), 'PKC_TGL_VERT_SCRL');
 
@@ -113,4 +114,7 @@ assert.deepEqual(v.restorePlan(customBackup, 3, 8)[10], [0, 1, 2, 0x7E41]);
 assert.equal(v.restorePlan({ codes: [[0x7E44, 5, 6, 7, 8, 9, 10, 11]], custom: false }, 3, 8).length, 7); // stock-only user code dropped
 assert.equal(v.restorePlan(stockBackup, 3, 0).length, 0);
 
+assert.equal(v.parseKeycode('TD(3)'), 0x5703);
+assert.equal(v.nameOf(0x5703), 'TD(3)');
+assert.equal(v.labelOf(0x5703), 'Tap dance 3');
 console.log('ok');

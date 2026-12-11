@@ -3,8 +3,12 @@
 #include "common.h"
 
 // plodah's settings block lives at offset 0; the A+ block at APLUS_EE_OFFSET.
-#define EECONFIG_USER_DATA_SIZE 128
+#define EECONFIG_USER_DATA_SIZE 320
 #define APLUS_EE_OFFSET 96
+#define APLUS_DYN_OFFSET 128 // tap dances + combos
+
+#define TAPPING_TERM_PER_KEY
+#define COMBO_TERM_PER_COMBO
 
 #define PLOOPY_MSGESTURE_ENABLE
 #define BETTER_DRAGSCROLL_TAPDANCE

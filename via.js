@@ -82,7 +82,8 @@ let byCode, byName;
 // Switch the key tables between stock and custom firmware. Call again after reading the definition's customKeycodes.
 export function useFirmware(custom = false, defs = []) {
   const ploopy = custom
-    ? [...defs.map((d, i) => [0x7E00 + i, d.name, d.shortName || d.name, d.title || d.name]), ...OS_KEYS]
+    ? [...defs.map((d, i) => [0x7E00 + i, d.name, d.shortName || d.name, d.title || d.name]), ...OS_KEYS,
+       ...Array.from({ length: 8 }, (_, i) => [0x5701 + i, `TD(${i + 1})`, `Tap dance ${i + 1}`, `Tap dance ${i + 1}: set tap, hold and double tap in Settings`])]
     : STOCK_PLOOPY;
   KEYS.splice(0, KEYS.length, ...BASE, ...ploopy.map(([code, name, label, tip]) => ({ code, name, label, tip, group: 'Ploopy' })), ...SPECIAL);
   byCode = new Map(KEYS.map(k => [k.code, k]));
@@ -128,6 +129,7 @@ export function nameOf(code) {
   for (const [op, base] of Object.entries(LAYER_OPS)) if ((code & ~0x1F) === base) return `${op}(${l})`;
   if ((code & ~0x1F) === 0x52A0) return `OSM(${modName(l)})`;
   if (code >= 0x7700 && code < 0x7720) return 'M' + (code - 0x7700);
+  if (code >= 0x5700 && code < 0x5800) return `TD(${code - 0x5700})`;
   return hex(code);
 }
 
@@ -140,6 +142,7 @@ export function labelOf(code) {
   for (const [op, base] of Object.entries(LAYER_OPS)) if ((code & ~0x1F) === base) return `${LAYER_TIPS[op]} L${l}`;
   if ((code & ~0x1F) === 0x52A0) return 'One-shot ' + modLabel(l);
   if (code >= 0x7700 && code < 0x7720) return 'Macro ' + (code - 0x7700);
+  if (code >= 0x5701 && code < 0x5800) return 'Tap dance ' + (code - 0x5700);
   return hex(code);
 }
 
@@ -188,6 +191,7 @@ export function parseKeycode(s) {
   if (!m) throw new Error('Unknown key ' + s);
   const [, fn, rest] = m, a = args(rest);
   if (fn in LAYER_OPS) return LAYER_OPS[fn] | num(a[0], 15);
+  if (fn === 'TD') return 0x5700 + num(a[0], 255);
   if (fn === 'LT') return 0x4000 | num(a[0], 15) << 8 | basic(a[1]);
   if (fn === 'MT') return 0x2000 | parseMods(a[0]) << 8 | basic(a[1]);
   if (fn === 'OSM') return 0x52A0 | parseMods(a[0]);
@@ -329,7 +333,7 @@ export const readMatrix = async dev => (await check(dev, [0x02, 0x03]))[3];
 
 // ---- VIA menu definition (custom firmware): values, showIf, backup restore ----
 // Bytes a menu item's value takes on the wire.
-export const valueSize = it => it.type === 'keycode' ? 2
+export const valueSize = it => it.type === 'keycode' || it.type === 'color' ? 2
   : it.type === 'range' ? (it.options[1] > 255 ? 2 : 1)
   : it.type === 'dropdown' ? (it.options.some(o => o[1] > 255) ? 2 : 1) : 1;
 export const encodeValue = (it, n) => valueSize(it) === 2 ? [n >> 8 & 0xFF, n & 0xFF] : [n & 0xFF];

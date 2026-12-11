@@ -9,6 +9,7 @@
  * A knob key set to a wheel keycode (MS_WHLU/D/L/R) scrolls smoothly instead of ticking.
  */
 #include QMK_KEYBOARD_H
+#include "keymap_introspection.h"
 #include "rgblight.h"
 #include "../../../common/tmag5273wheel.h"
 #include "pointing_device_gestures.h"
@@ -92,6 +93,40 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 const uint16_t PROGMEM pointing_device_gestures[NUM_GESTURE_DIRECTIONS] =
     GESTURES_CARDINAL_AND_ORDINAL_DIRECTIONS(KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO, KC_NO);
 
+/* ---------- LEDs: colours per layer, flick and confirm blink (set over Via, id 143) ---------- */
+
+// HSV values here are placeholders; leds_refresh() copies the stored colours in.
+static rgblight_segment_t led_layer_seg[]   = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_NAVBLUE});
+static rgblight_segment_t led_gesture_seg[] = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_GESTUREYELLOW});
+static rgblight_segment_t led_changed_seg[] = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_OPTIONCHANGED});
+const rgblight_segment_t *const PROGMEM my_rgb_layers[] = RGBLIGHT_LAYERS_LIST(led_layer_seg, led_gesture_seg, led_changed_seg);
+enum { LED_LAYER, LED_GESTURE, LED_CHANGED };
+
+static void blink(uint8_t times) {
+    if (times <= 1) rgblight_blink_layer(LED_CHANGED, OPTION_CHANGE_BLINK_TIMEOUT * 2);
+    else rgblight_blink_layer_repeat(LED_CHANGED, OPTION_CHANGE_BLINK_TIMEOUT, times);
+}
+
+#include "aplus_dynamic.h"
+
+static void set_seg(rgblight_segment_t *seg, uint8_t i) {
+    seg[0].hue = dyn.colour[i][0];
+    seg[0].sat = dyn.colour[i][1];
+}
+
+void leds_refresh(void) {
+    set_seg(led_layer_seg, MIN(get_highest_layer(layer_state), 7));
+    set_seg(led_gesture_seg, 8);
+    set_seg(led_changed_seg, 9);
+    rgblight_set_layer_state(LED_LAYER, true); // flags a redraw with the new colours
+}
+
+layer_state_t layer_state_set_user(layer_state_t state) {
+    set_seg(led_layer_seg, MIN(get_highest_layer(state), 7));
+    rgblight_set_layer_state(LED_LAYER, true);
+    return state;
+}
+
 /* ---------- Settings (Via values 120-130, stored after plodah's block) ---------- */
 
 #define APLUS_MAGIC 0xA7
@@ -143,6 +178,7 @@ void eeconfig_init_aplus(void) {
     ploopyvia_config.dragscroll_divisor_h = 4;
     ploopyvia_config.dragscroll_divisor_v = 1;
     ap_save();
+    dyn_defaults();
 }
 
 static uint16_t u16(uint8_t *d) { return (uint16_t)d[0] << 8 | d[1]; }
@@ -153,6 +189,7 @@ static void ap_apply_led(void) {
 }
 
 void aplus_via_set(uint8_t id, uint8_t *d) {
+    if (dyn_via_set(id, d)) return;
     switch (id) {
         case id_ap_left_handed:
             ap.left_handed = d[0];
@@ -176,6 +213,7 @@ void aplus_via_set(uint8_t id, uint8_t *d) {
 }
 
 void aplus_via_get(uint8_t id, uint8_t *d) {
+    if (dyn_via_get(id, d)) return;
     switch (id) {
         case id_ap_left_handed: d[0] = ap.left_handed; break;
         case id_ap_led_brightness: d[0] = ap.led_brightness; break;
@@ -190,31 +228,6 @@ void aplus_via_get(uint8_t id, uint8_t *d) {
         case id_ap_version: d[0] = APLUS_FW_VERSION; break;
         case 0: d[0] = VIA_FIRMWARE_VERSION; break; // plodah's menus read this as id_firmware_version
     }
-}
-
-/* ---------- LEDs (from Ploopy's A+ keymap) ---------- */
-
-const rgblight_segment_t PROGMEM righty_nav_layer_colour[]     = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_NAVBLUE});
-const rgblight_segment_t PROGMEM lefty_nav_layer_colour[]      = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_NAVGREEN});
-const rgblight_segment_t PROGMEM control_layer_colour[]        = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_RED});
-const rgblight_segment_t PROGMEM gesture_layer_colour[]        = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_GESTUREYELLOW});
-const rgblight_segment_t PROGMEM option_changed_layer_colour[] = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_OPTIONCHANGED});
-const rgblight_segment_t *const PROGMEM my_rgb_layers[] = RGBLIGHT_LAYERS_LIST(
-    righty_nav_layer_colour, lefty_nav_layer_colour, control_layer_colour, gesture_layer_colour, option_changed_layer_colour);
-enum { LED_RIGHT, LED_LEFT, LED_CONTROL, LED_GESTURE, LED_CHANGED };
-
-static void blink(uint8_t times) {
-    if (times <= 1) rgblight_blink_layer(LED_CHANGED, OPTION_CHANGE_BLINK_TIMEOUT * 2);
-    else rgblight_blink_layer_repeat(LED_CHANGED, OPTION_CHANGE_BLINK_TIMEOUT, times);
-}
-
-layer_state_t layer_state_set_user(layer_state_t state) {
-    uint8_t top = get_highest_layer(state);
-    if (top > _CONTROL) top = ap.left_handed ? _LEFT : _RIGHT; // layers 3-7 show the hand colour
-    rgblight_set_layer_state(LED_RIGHT, top == _RIGHT);
-    rgblight_set_layer_state(LED_LEFT, top == _LEFT);
-    rgblight_set_layer_state(LED_CONTROL, top == _CONTROL);
-    return state;
 }
 
 /* ---------- Virtual keys ---------- */
@@ -400,10 +413,11 @@ void keyboard_post_init_aplus(void) {
     ap.flick_threshold = MAX(ap.flick_threshold, 5);
     if (ap.left_handed) layer_on(_LEFT);
     pointing_device_gestures_set_threshold(ap.flick_threshold);
+    dyn_init();
 
     rgblight_layers = my_rgb_layers;
     rgblight_enable_noeeprom();
     rgblight_mode_noeeprom(RGBLIGHT_MODE_STATIC_LIGHT);
     ap_apply_led();
-    layer_state_set_user(layer_state);
+    leds_refresh();
 }

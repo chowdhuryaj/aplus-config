@@ -404,6 +404,1136 @@
    ]
   },
   {
+   "label": "Tap dance",
+   "content": [
+    {
+     "label": "Tap dance 1  (key TD(1); normal, mouse or media keys, MO, TG)",
+     "content": [
+      {
+       "label": "Tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td0_tap",
+        0,
+        140,
+        0,
+        0
+       ]
+      },
+      {
+       "label": "Hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td0_hold",
+        0,
+        140,
+        0,
+        1
+       ]
+      },
+      {
+       "label": "Double tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td0_dtap",
+        0,
+        140,
+        0,
+        2
+       ]
+      },
+      {
+       "label": "Tap, then hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td0_taphold",
+        0,
+        140,
+        0,
+        3
+       ]
+      },
+      {
+       "label": "Tapping term (ms)",
+       "type": "range",
+       "options": [
+        100,
+        1000
+       ],
+       "content": [
+        "id_ap_td0_term",
+        0,
+        140,
+        0,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Tap dance 2  (key TD(2); normal, mouse or media keys, MO, TG)",
+     "content": [
+      {
+       "label": "Tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td1_tap",
+        0,
+        140,
+        1,
+        0
+       ]
+      },
+      {
+       "label": "Hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td1_hold",
+        0,
+        140,
+        1,
+        1
+       ]
+      },
+      {
+       "label": "Double tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td1_dtap",
+        0,
+        140,
+        1,
+        2
+       ]
+      },
+      {
+       "label": "Tap, then hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td1_taphold",
+        0,
+        140,
+        1,
+        3
+       ]
+      },
+      {
+       "label": "Tapping term (ms)",
+       "type": "range",
+       "options": [
+        100,
+        1000
+       ],
+       "content": [
+        "id_ap_td1_term",
+        0,
+        140,
+        1,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Tap dance 3  (key TD(3); normal, mouse or media keys, MO, TG)",
+     "content": [
+      {
+       "label": "Tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td2_tap",
+        0,
+        140,
+        2,
+        0
+       ]
+      },
+      {
+       "label": "Hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td2_hold",
+        0,
+        140,
+        2,
+        1
+       ]
+      },
+      {
+       "label": "Double tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td2_dtap",
+        0,
+        140,
+        2,
+        2
+       ]
+      },
+      {
+       "label": "Tap, then hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td2_taphold",
+        0,
+        140,
+        2,
+        3
+       ]
+      },
+      {
+       "label": "Tapping term (ms)",
+       "type": "range",
+       "options": [
+        100,
+        1000
+       ],
+       "content": [
+        "id_ap_td2_term",
+        0,
+        140,
+        2,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Tap dance 4  (key TD(4); normal, mouse or media keys, MO, TG)",
+     "content": [
+      {
+       "label": "Tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td3_tap",
+        0,
+        140,
+        3,
+        0
+       ]
+      },
+      {
+       "label": "Hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td3_hold",
+        0,
+        140,
+        3,
+        1
+       ]
+      },
+      {
+       "label": "Double tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td3_dtap",
+        0,
+        140,
+        3,
+        2
+       ]
+      },
+      {
+       "label": "Tap, then hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td3_taphold",
+        0,
+        140,
+        3,
+        3
+       ]
+      },
+      {
+       "label": "Tapping term (ms)",
+       "type": "range",
+       "options": [
+        100,
+        1000
+       ],
+       "content": [
+        "id_ap_td3_term",
+        0,
+        140,
+        3,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Tap dance 5  (key TD(5); normal, mouse or media keys, MO, TG)",
+     "content": [
+      {
+       "label": "Tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td4_tap",
+        0,
+        140,
+        4,
+        0
+       ]
+      },
+      {
+       "label": "Hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td4_hold",
+        0,
+        140,
+        4,
+        1
+       ]
+      },
+      {
+       "label": "Double tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td4_dtap",
+        0,
+        140,
+        4,
+        2
+       ]
+      },
+      {
+       "label": "Tap, then hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td4_taphold",
+        0,
+        140,
+        4,
+        3
+       ]
+      },
+      {
+       "label": "Tapping term (ms)",
+       "type": "range",
+       "options": [
+        100,
+        1000
+       ],
+       "content": [
+        "id_ap_td4_term",
+        0,
+        140,
+        4,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Tap dance 6  (key TD(6); normal, mouse or media keys, MO, TG)",
+     "content": [
+      {
+       "label": "Tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td5_tap",
+        0,
+        140,
+        5,
+        0
+       ]
+      },
+      {
+       "label": "Hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td5_hold",
+        0,
+        140,
+        5,
+        1
+       ]
+      },
+      {
+       "label": "Double tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td5_dtap",
+        0,
+        140,
+        5,
+        2
+       ]
+      },
+      {
+       "label": "Tap, then hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td5_taphold",
+        0,
+        140,
+        5,
+        3
+       ]
+      },
+      {
+       "label": "Tapping term (ms)",
+       "type": "range",
+       "options": [
+        100,
+        1000
+       ],
+       "content": [
+        "id_ap_td5_term",
+        0,
+        140,
+        5,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Tap dance 7  (key TD(7); normal, mouse or media keys, MO, TG)",
+     "content": [
+      {
+       "label": "Tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td6_tap",
+        0,
+        140,
+        6,
+        0
+       ]
+      },
+      {
+       "label": "Hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td6_hold",
+        0,
+        140,
+        6,
+        1
+       ]
+      },
+      {
+       "label": "Double tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td6_dtap",
+        0,
+        140,
+        6,
+        2
+       ]
+      },
+      {
+       "label": "Tap, then hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td6_taphold",
+        0,
+        140,
+        6,
+        3
+       ]
+      },
+      {
+       "label": "Tapping term (ms)",
+       "type": "range",
+       "options": [
+        100,
+        1000
+       ],
+       "content": [
+        "id_ap_td6_term",
+        0,
+        140,
+        6,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Tap dance 8  (key TD(8); normal, mouse or media keys, MO, TG)",
+     "content": [
+      {
+       "label": "Tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td7_tap",
+        0,
+        140,
+        7,
+        0
+       ]
+      },
+      {
+       "label": "Hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td7_hold",
+        0,
+        140,
+        7,
+        1
+       ]
+      },
+      {
+       "label": "Double tap",
+       "type": "keycode",
+       "content": [
+        "id_ap_td7_dtap",
+        0,
+        140,
+        7,
+        2
+       ]
+      },
+      {
+       "label": "Tap, then hold",
+       "type": "keycode",
+       "content": [
+        "id_ap_td7_taphold",
+        0,
+        140,
+        7,
+        3
+       ]
+      },
+      {
+       "label": "Tapping term (ms)",
+       "type": "range",
+       "options": [
+        100,
+        1000
+       ],
+       "content": [
+        "id_ap_td7_term",
+        0,
+        140,
+        7,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Combos",
+   "content": [
+    {
+     "label": "Combo timing",
+     "content": [
+      {
+       "label": "Keys must be pressed within (ms)",
+       "type": "range",
+       "options": [
+        10,
+        500
+       ],
+       "content": [
+        "id_ap_combo_term",
+        0,
+        142
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Combo 1: press these buttons together",
+     "content": [
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo0_k0",
+        0,
+        141,
+        0,
+        0
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo0_k1",
+        0,
+        141,
+        0,
+        1
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo0_k2",
+        0,
+        141,
+        0,
+        2
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo0_k3",
+        0,
+        141,
+        0,
+        3
+       ]
+      },
+      {
+       "label": "Sends",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo0_out",
+        0,
+        141,
+        0,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Combo 2: press these buttons together",
+     "content": [
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo1_k0",
+        0,
+        141,
+        1,
+        0
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo1_k1",
+        0,
+        141,
+        1,
+        1
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo1_k2",
+        0,
+        141,
+        1,
+        2
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo1_k3",
+        0,
+        141,
+        1,
+        3
+       ]
+      },
+      {
+       "label": "Sends",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo1_out",
+        0,
+        141,
+        1,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Combo 3: press these buttons together",
+     "content": [
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo2_k0",
+        0,
+        141,
+        2,
+        0
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo2_k1",
+        0,
+        141,
+        2,
+        1
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo2_k2",
+        0,
+        141,
+        2,
+        2
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo2_k3",
+        0,
+        141,
+        2,
+        3
+       ]
+      },
+      {
+       "label": "Sends",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo2_out",
+        0,
+        141,
+        2,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Combo 4: press these buttons together",
+     "content": [
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo3_k0",
+        0,
+        141,
+        3,
+        0
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo3_k1",
+        0,
+        141,
+        3,
+        1
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo3_k2",
+        0,
+        141,
+        3,
+        2
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo3_k3",
+        0,
+        141,
+        3,
+        3
+       ]
+      },
+      {
+       "label": "Sends",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo3_out",
+        0,
+        141,
+        3,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Combo 5: press these buttons together",
+     "content": [
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo4_k0",
+        0,
+        141,
+        4,
+        0
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo4_k1",
+        0,
+        141,
+        4,
+        1
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo4_k2",
+        0,
+        141,
+        4,
+        2
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo4_k3",
+        0,
+        141,
+        4,
+        3
+       ]
+      },
+      {
+       "label": "Sends",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo4_out",
+        0,
+        141,
+        4,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Combo 6: press these buttons together",
+     "content": [
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo5_k0",
+        0,
+        141,
+        5,
+        0
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo5_k1",
+        0,
+        141,
+        5,
+        1
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo5_k2",
+        0,
+        141,
+        5,
+        2
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo5_k3",
+        0,
+        141,
+        5,
+        3
+       ]
+      },
+      {
+       "label": "Sends",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo5_out",
+        0,
+        141,
+        5,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Combo 7: press these buttons together",
+     "content": [
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo6_k0",
+        0,
+        141,
+        6,
+        0
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo6_k1",
+        0,
+        141,
+        6,
+        1
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo6_k2",
+        0,
+        141,
+        6,
+        2
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo6_k3",
+        0,
+        141,
+        6,
+        3
+       ]
+      },
+      {
+       "label": "Sends",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo6_out",
+        0,
+        141,
+        6,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "label": "Combo 8: press these buttons together",
+     "content": [
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo7_k0",
+        0,
+        141,
+        7,
+        0
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo7_k1",
+        0,
+        141,
+        7,
+        1
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo7_k2",
+        0,
+        141,
+        7,
+        2
+       ]
+      },
+      {
+       "label": "Button with key",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo7_k3",
+        0,
+        141,
+        7,
+        3
+       ]
+      },
+      {
+       "label": "Sends",
+       "type": "keycode",
+       "content": [
+        "id_ap_combo7_out",
+        0,
+        141,
+        7,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Lighting",
+   "content": [
+    {
+     "label": "Colours",
+     "content": [
+      {
+       "label": "Layer 0",
+       "type": "color",
+       "content": [
+        "id_ap_col0",
+        0,
+        143,
+        0
+       ]
+      },
+      {
+       "label": "Layer 1",
+       "type": "color",
+       "content": [
+        "id_ap_col1",
+        0,
+        143,
+        1
+       ]
+      },
+      {
+       "label": "Layer 2",
+       "type": "color",
+       "content": [
+        "id_ap_col2",
+        0,
+        143,
+        2
+       ]
+      },
+      {
+       "label": "Layer 3",
+       "type": "color",
+       "content": [
+        "id_ap_col3",
+        0,
+        143,
+        3
+       ]
+      },
+      {
+       "label": "Layer 4",
+       "type": "color",
+       "content": [
+        "id_ap_col4",
+        0,
+        143,
+        4
+       ]
+      },
+      {
+       "label": "Layer 5",
+       "type": "color",
+       "content": [
+        "id_ap_col5",
+        0,
+        143,
+        5
+       ]
+      },
+      {
+       "label": "Layer 6",
+       "type": "color",
+       "content": [
+        "id_ap_col6",
+        0,
+        143,
+        6
+       ]
+      },
+      {
+       "label": "Layer 7",
+       "type": "color",
+       "content": [
+        "id_ap_col7",
+        0,
+        143,
+        7
+       ]
+      },
+      {
+       "label": "Flick held",
+       "type": "color",
+       "content": [
+        "id_ap_col8",
+        0,
+        143,
+        8
+       ]
+      },
+      {
+       "label": "Confirm blink",
+       "type": "color",
+       "content": [
+        "id_ap_col9",
+        0,
+        143,
+        9
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
    "label": "Ploopy Settings",
    "content": [
     {
