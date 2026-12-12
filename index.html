@@ -159,12 +159,13 @@ ol.steps > li { margin-bottom: 12px; }
 
     <div data-page="Test" class="hidden">
       <p class="muted">Press buttons on the A+. They light up here. Clicks still reach the computer.</p>
+      <div id="gtest" class="virt"></div>
     </div>
 
     <div data-page="Device" class="hidden">
       <h3>Backup</h3>
-      <p class="muted small">Backups use VIA's save format, and VIA save files can be imported (mouse and custom key names are accepted).</p>
-      <div class="row"><button id="export">Save backup file</button><button id="import">Load backup file</button><input type="file" id="file" accept=".json" class="hidden"></div>
+      <p class="muted small">One JSON file with every layer, the macros and, on the custom firmware, every setting (tap dances, combos, colours, wiggle, flick and timeout settings). It keeps VIA's save format, so VIA save files can be imported too (mouse and custom key names are accepted).</p>
+      <div class="row"><button id="export">Export full backup (.json)</button><button id="import">Import full backup (.json)</button><input type="file" id="file" accept=".json" class="hidden"></div>
       <div id="stockinfo">
       <h3>Settings stored on the A+</h3>
       <p class="muted small">The firmware keeps these in its own memory and has no USB command to read or set them. Put the key on a button (Keys → Ploopy; the Control layer has them all), press it, and watch the LEDs blink.</p>
@@ -246,7 +247,7 @@ async function load(d, label) {
   try {
     const nd = await v.readDevice(d);
     if (pending !== d) return;
-    dev = d; data = nd; slot = null; sel = v.clampSel(sel, nd.rows);
+    dev = d; data = nd; slot = null; sel = v.clampSel(sel, nd.rows); gesture = null;
     $('#macros').replaceChildren(); // the editor must show this device's macros
     await setupFirmware();
     if (pending !== d) return;
@@ -328,6 +329,7 @@ function draw() {
   document.querySelectorAll('[data-page]').forEach(e => e.classList.toggle('hidden', e.dataset.page !== page));
   drawKeys(); drawLayers();
   if (page === 'Macros') drawMacros();
+  if (page === 'Test') drawGesture();
   schedulePoll();
 }
 const PICKERS = ['Keys', 'Layers', 'Any']; // pages a Settings key field can be filled from
@@ -345,12 +347,25 @@ function drawVirtual() {
   };
   if (!data?.custom) return $('#virt').replaceChildren();
   const at = [5, 6, 7, 4, -1, 0, 3, 2, 1]; // compass cells row by row -> direction index
+  const preset = el('select', { ariaLabel: 'Flick preset for this layer', title: 'Sets all 8 flicks on this layer',
+    onchange: guard(async e => { const name = e.target.value; e.target.value = ''; if (name) await applyFlickPreset(name); }) },
+    el('option', { value: '', textContent: 'Preset…' }), ...Object.keys(v.FLICK_PRESETS).map(n => el('option', { value: n, textContent: n })));
   $('#virt').replaceChildren(
-    el('div', {}, el('h3', { textContent: 'Flick gestures' }), el('div', { className: 'compass' },
+    el('div', {}, el('h3', { textContent: 'Flick gestures ' }, preset), el('div', { className: 'compass' },
       ...at.map(d => d < 0 ? el('div') : vk(8 + d, ARROWS[d], 'Flick ' + DIRS[d])))),
     el('div', {}, el('h3', { textContent: 'Knob ticks' }), el('div', { className: 'knobs' },
       ...KNOBS.map((n, i) => vk(16 + i, ['L ↑', 'L ↓', 'R ↑', 'R ↓'][i], n)))));
 }
+async function applyFlickPreset(name) {
+  const codes = v.flickPreset(name);
+  for (let c = 0; c < 8; c++) {
+    await v.writeKey(dev, layer, 1, c, codes[c]);
+    data.keymap[layer][8 + c] = codes[c];
+  }
+  status(`Saved: flicks on layer ${layer} = ${name}`);
+  draw();
+}
+
 // Key palette: one group, or with a search term every group's matches (label, QMK name or tooltip).
 function drawKeys() {
   const q = $('#keyfilter').value.trim().toLowerCase();
@@ -423,9 +438,30 @@ async function poll() {
   try {
     const m = await v.readMatrix(d);
     if (page === 'Test' && dev === d) document.querySelectorAll('.btn[data-col]').forEach(b => b.classList.toggle('down', !!(m >> b.dataset.col & 1)));
+    if (gestureOn() && Date.now() - gestureAt >= 150) {
+      gestureAt = Date.now();
+      const g = await v.readGesture(d);
+      if (page === 'Test' && dev === d && (gesture ? g.seq !== gesture.seq : g.seq !== 0)) { gesture = g; drawGesture(); }
+    }
   } catch (e) { polling = false; return status(e.message, true); } // stop on error; reopen the tab to retry
   polling = false;
   schedulePoll();
+}
+
+// Gesture tester (Test tab, A+ firmware v4): the last stroke (value 138), read about every 150 ms with the button poll.
+let gesture = null, gestureAt = 0;
+const gestureOn = () => !!data?.custom && vals.get('id_ap_version') >= 4;
+function drawGesture() {
+  if (!gestureOn()) return $('#gtest').replaceChildren();
+  const g = gesture, thr = vals.get('id_ap_flick_threshold') ?? 0, demo = typeof dev?.flick === 'function';
+  const at = [5, 6, 7, 4, -1, 0, 3, 2, 1]; // compass cells row by row -> direction index
+  const cell = d => d < 0 ? el('div') : el('div', { className: 'btn vk' + (g?.dir === d ? ' sel' : ''), title: 'Flick ' + DIRS[d],
+    ...(demo ? pressable(() => dev.flick(d, thr * 2 + 7)) : {}) }, el('span', { textContent: ARROWS[d] }), el('b', { textContent: v.labelOf(data.keymap[layer][8 + d]) }));
+  const txt = !g ? 'No stroke yet. Hold the Flick key and flick the ball, or wiggle with the "Arm flick" action.'
+    : `#${g.seq} ${g.dir === 255 ? 'too short, nothing fired' : DIRS[g.dir]} · ${g.dist} counts, ${thr} needed · ${g.armed ? 'wiggle-armed' : 'hold'} · ${g.fourWay ? '4-way' : '8-way'}`;
+  $('#gtest').replaceChildren(el('div', {}, el('h3', { textContent: 'Gesture tester' }), el('div', { className: 'compass' }, ...at.map(cell)),
+    el('p', { className: 'small mono', textContent: txt }),
+    demo ? el('p', { className: 'muted small', textContent: 'Demo: click a direction to fake a flick.' }) : ''));
 }
 
 // ---- Actions ----
@@ -462,8 +498,10 @@ $('#export').onclick = () => {
   if (!data) return status('Connect the A+ first.', true);
   download(backupFile(), 'aplus-backup.json');
 };
-const backupFile = () => ({ name: 'Ploopy A+ Trackball', vendorProductId: v.VID * 65536 + v.PID, custom: data.custom,
-  macros: data.macros, layers: data.keymap.map(l => l.map(v.nameOf)) });
+const backupFile = () => ({ format: v.BACKUP_FORMAT, version: v.BACKUP_VERSION,
+  name: 'Ploopy A+ Trackball', vendorProductId: v.VID * 65536 + v.PID, custom: data.custom,
+  macros: data.macros, layers: data.keymap.map(l => l.map(v.nameOf)),
+  ...(data.custom && def?.menus ? { settings: v.settingsSnapshot(def.menus, vals) } : {}) });
 const padMacros = m => [...m, ...Array(data.macroCount).fill('')].slice(0, data.macroCount);
 // Writes a backup's keys (restorePlan: skips what this firmware cannot take) and macros. Returns how many keys were skipped.
 async function restoreBackup(b) {
@@ -483,14 +521,18 @@ $('#file').onchange = guard(async e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return; // picker cancelled
   if (!dev) return status('Connect the A+ first.', true);
-  const f = JSON.parse(await file.text());
-  if (!Array.isArray(f.codes ?? f.layers)) throw new Error('Not an A+ or VIA backup file (no layers).');
+  let f;
+  try { f = JSON.parse(await file.text()); } catch { throw new Error(`${file.name} is not a JSON file.`); }
+  v.validateBackup(f);
   const plan = v.restorePlan(f, data.rows, data.layers);
   if (f.macros) v.encodeMacros(f.macros); // throws before anything is written if a macro is bad
+  const sets = f.settings && data.custom && def?.menus ? v.settingsPlan(def.menus, f.settings, vals) : [];
   const skip = plan.skipped ? ` ${plan.skipped} key${plan.skipped > 1 ? 's' : ''} from other firmware will be skipped.` : '';
-  if (!confirm(`Overwrite ${plan.length} keys${f.macros ? ' and all macros' : ''} on the A+?${skip}`)) return;
+  if (!confirm(`Overwrite ${plan.length} keys${f.macros ? ', all macros' : ''}${sets.length ? ` and ${sets.length} changed settings` : ''} on the A+?${skip}`)) return;
   const n = await restoreBackup(f);
-  await load(dev, 'Backup loaded' + skippedNote(n));
+  for (const [i, [it, val]] of sets.entries()) { status(`Writing settings… ${i + 1}/${sets.length}`); await v.writeItem(dev, it, val); }
+  const notes = [sets.skipped && `${sets.skipped} unknown settings skipped`, f.settings && !data.custom && 'settings skipped (stock firmware)'].filter(Boolean);
+  await load(dev, `Backup loaded: ${plan.length} keys, ${sets.length} settings changed` + skippedNote(n) + notes.map(t => ', ' + t).join(''));
 });
 const danger = (q, bytes, after) => guard(async () => {
   if (!dev) return status('Connect the A+ first.', true);
@@ -544,7 +586,7 @@ function tabOf(menu, sec) {
   return 'Advanced';
 }
 // plodah's usevia.app workarounds (dummy dropdowns, "info only" values): never interactive here.
-const infoOnly = it => /info only/i.test(it.label) || /^id_(dummy|feature_\w*|firmware_version|config_size|mcu_type|sensor_type|turbo_fire_keycode_count|ap_version)$/.test(it.content[0]);
+const infoOnly = v.isInfoOnly;
 const isDrag = (menu, sec) => menu === 'Dragscroll Settings' || (menu === 'A+' && sec === 'Drag scroll');
 const secTitle = l => l.replace(/\s*\(.*\)\s*$/, '').replace(/:.*$/, '');
 // Value badge next to a slider
@@ -554,6 +596,8 @@ function fmt(it, n) {
   if (/brightness/i.test(s)) return `${n} / ${it.options[1]}`;
   if (/\(x100\)/i.test(s)) return `${n} ×100`;
   if (/degrees/i.test(s)) return n + '°';
+  if (/tenths/i.test(s)) return (n / 10).toFixed(1) + ' s';
+  if (/idle seconds/i.test(s)) return n ? n + ' s' : 'never';
   if (/\bms\b|\(ms|term|delay|duration/i.test(s)) return n + ' ms';
   if (/_tick$/.test(it.content[0])) return n + ' ticks';
   return String(n);

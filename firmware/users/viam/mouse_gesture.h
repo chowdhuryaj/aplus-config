@@ -21,8 +21,13 @@ enum gesture_actions {
     GESTURE_ACTION_NOTHING = 0,
     GESTURE_ACTION_DRAGSCROLL,
     GESTURE_ACTION_MSJIGGLER,
-    GESTURE_ACTION_KEYCODE,
+    GESTURE_ACTION_KEYCODE,   // plodah placeholder, never had a key to send: does nothing
+    GESTURE_ACTION_ARM_FLICK, // A+: the next ball stroke fires a flick key (keymap.c)
+    GESTURE_ACTION_SNIPER,    // A+: toggle sniper DPI A
+    GESTURE_ACTION_DPI_CYCLE, // A+: next DPI step
+    GESTURE_ACTION_LAYER_TIMED, // A+: wiggle layer on (returns to base after idle time), or off if it is on
 };
+void ap_gesture_action(uint8_t action); // keymap.c
 
 typedef struct msgesture_t {
     #if defined(MSGESTURE_MODE_DE)

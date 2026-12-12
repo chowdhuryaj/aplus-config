@@ -65,7 +65,33 @@ assert.equal(v.labelOf(0x7E00), 'DPI');
 assert.equal(v.nameOf(0x7E41), 'OS_PASTE');
 assert.equal(v.parseKeycode('OS_COPY'), 0x7E40);
 assert.equal(v.labelOf(0x5700), 'Drag scroll');
-assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 6 + 8);
+assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 11 + 8);
+// OS-aware zoom: QK_USER_7..9 (keymap.c user_keycodes)
+assert.deepEqual(['OS_ZOOM_IN', 'OS_ZOOM_OUT', 'OS_ZOOM_RST'].map(v.parseKeycode), [0x7E47, 0x7E48, 0x7E49]);
+assert.equal(v.labelOf(0x7E49), 'Zoom reset');
+// OS-aware app switching: QK_USER_5/6 after OS_REDO (keymap.c user_keycodes)
+assert.equal(v.parseKeycode('OS_APP_NEXT'), 0x7E45);
+assert.equal(v.parseKeycode('OS_APP_PREV'), 0x7E46);
+assert.equal(v.labelOf(0x7E45), 'Next app');
+// flick presets: 8 codes in row 1 column order E, SE, S, SW, W, NW, N, NE; unlisted directions are KC_NO
+assert.deepEqual(v.FLICK_DIRS, ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE']);
+assert.deepEqual(v.flickPreset('4-way arrows'), [0x4F, 0, 0x51, 0, 0x50, 0, 0x52, 0]);
+assert.deepEqual(v.flickPreset('Zoom (Auto OS)'), [0, 0, 0x7E48, 0, 0x7E49, 0, 0x7E47, 0]);
+assert.ok(!('Zoom (Windows)' in v.FLICK_PRESETS) && !('Zoom (Mac)' in v.FLICK_PRESETS));
+assert.deepEqual(v.flickPreset('App switch (OS)'), [0x7E45, 0, 0, 0, 0x7E46, 0, 0, 0]);
+assert.deepEqual(v.flickPreset('Browser (Windows)'), [0x044F, 0, 0x011A, 0, 0x0450, 0, 0x0117, 0]);
+assert.deepEqual(v.flickPreset('Media'), [0xAB, 0, 0xAA, 0, 0xAC, 0, 0xA9, 0]);
+for (const name of Object.keys(v.FLICK_PRESETS)) assert.equal(v.flickPreset(name).length, 8, name);
+{ // presets written over the protocol land on row 1 of their layer only: different layers keep different presets
+  const f = new v.FakeAPlus({ custom: true }), media = v.flickPreset('Media'), arrows = v.flickPreset('4-way arrows');
+  for (let col = 0; col < 8; col++) await v.writeKey(f, 3, 1, col, media[col]);
+  for (let col = 0; col < 8; col++) await v.writeKey(f, 4, 1, col, arrows[col]);
+  const k = await v.readDevice(f, 3);
+  assert.deepEqual(k.keymap[3].slice(8, 16), media);
+  assert.deepEqual(k.keymap[4].slice(8, 16), arrows);
+  assert.deepEqual(k.keymap[3].slice(0, 8), Array(8).fill(1));
+  assert.equal(k.keymap[0][8], 0x7E1E);
+}
 assert.equal(v.parseKeycode('TD(2)'), 0x5702);
 v.useFirmware(false);
 assert.equal(v.nameOf(0x7E41), 'PKC_TGL_VERT_SCRL');
@@ -257,7 +283,78 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   const labels = new Set(def.menus.flatMap(m => m.content).map(sec => sec.label));
   assert.ok(collapse.length > 0);
   for (const name of collapse) assert.ok(labels.has(name), `COLLAPSE_SECS: no section "${name}"`);
-  assert.equal(await v.readItem(f, v.menuItems(def.menus).find(it => it.content[0] === 'id_ap_version')), 3);
+  assert.equal(await v.readItem(f, v.menuItems(def.menus).find(it => it.content[0] === 'id_ap_version')), 4);
+  // v4 settings: ids 133-135, shown only on A+ firmware v4, seeded with the firmware defaults
+  const item = id => v.menuItems(def.menus).find(it => it.content[0] === id);
+  for (const [id, vid, dflt] of [['id_ap_ds_timeout', 133, 30], ['id_ap_flick_window', 134, 15], ['id_ap_flick_ways', 135, 0]]) {
+    const it = item(id);
+    assert.equal(it.content[2], vid, id);
+    assert.equal(it.showIf, '{id_ap_version} >= 4', id);
+    assert.equal(v.valueSize(it), 1, id);
+    assert.equal(await v.readItem(f, it), dflt, id);
+    assert.equal(v.showIf(it.showIf, { id_ap_version: 3 }), false, id);
+  }
+  assert.deepEqual(item('id_ap_flick_ways').options.map(o => o[1]), [0, 1]);
+  await v.writeItem(f, item('id_ap_ds_timeout'), 0);
+  assert.equal(await v.readItem(f, item('id_ap_ds_timeout')), 0);
+  // wiggle actions: plodah's (no jiggler) plus A+ arm flick 4, sniper 5, DPI cycle 6 (mouse_gesture.h)
+  for (const id of ['id_gesture_action_h', 'id_gesture_action_v'])
+    assert.deepEqual(item(id).options.map(o => o[1]), [0, 1, 4, 5, 6, 7], id);
+  // layers: idle exit 136 (default off), wiggle layer 137 (1-7, default 1)
+  assert.equal(item('id_ap_layer_timeout').content[2], 136);
+  assert.equal(item('id_ap_layer_timeout').showIf, '{id_ap_version} >= 4');
+  assert.equal(await v.readItem(f, item('id_ap_layer_timeout')), 0);
+  assert.equal(item('id_ap_wiggle_layer').content[2], 137);
+  assert.deepEqual(item('id_ap_wiggle_layer').options.map(o => o[1]), [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(await v.readItem(f, item('id_ap_wiggle_layer')), 1);
+  // gesture tester (138): read-only, never saved in backups; no stroke until one is recorded
+  assert.deepEqual(await v.readGesture(f), { seq: 0, dir: 255, dist: 0, armed: false, fourWay: false });
+  f.flick(2, 300, true, true);
+  assert.deepEqual(await v.readGesture(f), { seq: 1, dir: 2, dist: 300, armed: true, fourWay: true });
+  f.flick(255, 12);
+  assert.deepEqual(await v.readGesture(f), { seq: 2, dir: 255, dist: 12, armed: false, fourWay: false });
+  assert.ok(!v.menuItems(def.menus).some(it => it.content[2] === 138));
+}
+
+// full backup: keymap, macros and every custom setting, round trip into a fresh device
+{
+  const def = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./firmware/aplus-viam.json', import.meta.url)));
+  const items = v.menuItems(def.menus), item = id => items.find(it => it.content[0] === id);
+  const readAll = async dev => { const m = new Map(); for (const it of items) m.set(it.content[0], await v.readItem(dev, it)); return m; };
+  const src = new v.FakeAPlus({ custom: true });
+  await v.writeItem(src, item('id_ap_ds_timeout'), 45);
+  await v.writeItem(src, item('id_ap_flick_ways'), 1);
+  await v.writeItem(src, item('id_ap_layer_timeout'), 20);
+  await v.writeItem(src, item('id_ap_wiggle_layer'), 3);
+  await v.writeItem(src, item('id_gesture_action_v'), 7);
+  await v.writeItem(src, item('id_ap_td2_hold'), 0x0106);
+  await v.writeItem(src, item('id_ap_combo1_out'), 0xD3);
+  await v.writeItem(src, item('id_ap_col4'), 0x2040);
+  await v.writeKey(src, 5, 1, 0, 0x7E47);
+  const sd = await v.readDevice(src), svals = await readAll(src);
+  const file = JSON.parse(JSON.stringify({ format: v.BACKUP_FORMAT, version: v.BACKUP_VERSION, custom: true,
+    macros: ['hi'], layers: sd.keymap.map(l => l.map(v.nameOf)), settings: v.settingsSnapshot(def.menus, svals) }));
+  assert.equal(v.validateBackup(file), file);
+  assert.ok(!('id_ap_version' in file.settings) && !('id_dummy' in file.settings));
+  assert.equal(file.settings.id_ap_ds_timeout, 45);
+  const dst = new v.FakeAPlus({ custom: true }), dvals = await readAll(dst);
+  const plan = v.settingsPlan(def.menus, file.settings, dvals);
+  assert.equal(plan.skipped, 0);
+  assert.equal(plan.length, 8); // only the changed ones are written
+  for (const [it, n] of plan) await v.writeItem(dst, it, n);
+  const rp = v.restorePlan(file, 3, 8);
+  for (const [l, r, c, code] of rp) await v.writeKey(dst, l, r, c, code);
+  assert.deepEqual(await readAll(dst), svals);
+  assert.deepEqual((await v.readDevice(dst)).keymap, sd.keymap);
+  assert.equal(v.settingsPlan(def.menus, { ...file.settings, id_from_newer_fw: 1 }, dvals).skipped, 1);
+  // shared ids (DPI as slider vs dropdown) go after the setting that picks their item
+  const sp = v.settingsPlan(def.menus, { 'id_dpi_presets[0]': 7, id_dpi_as_slider: 1 }, new Map());
+  assert.deepEqual(sp.map(([it]) => it.content[0]), ['id_dpi_as_slider', 'id_dpi_presets[0]']);
+  // schema validation
+  for (const bad of [null, [], 'x', { layers: 3 }, { layers: [[1]], macros: [1] }, { layers: [[1]], settings: { a: -1 } },
+    { layers: [[1]], settings: { a: 1.5 } }, { layers: [[1]], settings: [] }, { layers: [[1]], format: 'other' }, { layers: [[1]], version: 99 }])
+    assert.throws(() => v.validateBackup(bad), JSON.stringify(bad));
+  assert.ok(v.validateBackup({ layers: [['KC_A']] })); // plain VIA save file
 }
 
 // FakeAPlus custom control layer matches keymap.c _CONTROL (matrix order BL, TLL, TL, TR, TRR, BR, knob L, knob R)

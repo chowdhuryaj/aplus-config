@@ -47,6 +47,13 @@ for m in menus:
                 it['options'] = [o for o in it['options'] if o[1] >= 4 or o[1] == 0]
                 it['options'][1:1] = [['0.25', 1], ['0.5', 2], ['0.75', 3]]
 
+# Wiggle actions: the A+ adds arm-a-flick, sniper and DPI (mouse_gesture.h; value 3 is plodah's unused keycode slot).
+for it in [i for m in menus for sec in m['content'] for i in sec['content']]:
+    if isinstance(it, dict) and it.get('content', [''])[0] in ('id_gesture_action_h', 'id_gesture_action_v'):
+        it['options'] += [['Arm flick: next ball stroke fires a flick key (A+ v4)', 4],
+                          ['Toggle sniper DPI A (A+ v4)', 5], ['Cycle DPI (A+ v4)', 6],
+                          ['Timed layer switch: wiggle layer on, back to base when idle (A+ v4)', 7]]
+
 def r(label, name, vid, lo, hi):
     return {'label': label, 'type': 'range', 'options': [lo, hi], 'content': [name, 0, vid]}
 def t(label, name, vid):
@@ -81,9 +88,19 @@ menus.insert(0, {'label': 'A+', 'content': [
     ]},
     {'label': 'Drag scroll', 'content': [
         dict(t('Line by line (off = smooth on Windows, Linux)', 'id_ap_drag_lines', 131), showIf='{id_ap_version} >= 2'),
+        dict(r('Toggled drag scroll ends after idle seconds (0 = never)', 'id_ap_ds_timeout', 133, 0, 120), showIf='{id_ap_version} >= 4'),
     ]},
     {'label': 'Flick gestures', 'content': [
         r('Flick distance (higher = longer flick)', 'id_ap_flick_threshold', 129, 10, 1000),
+        {'label': 'Directions', 'type': 'dropdown', 'content': ['id_ap_flick_ways', 0, 135], 'showIf': '{id_ap_version} >= 4',
+         'options': [['8 (with diagonals)', 0], ['4 (diagonals snap to the nearer axis)', 1]]},
+        dict(r('Armed flick window, tenths of a second (wiggle "Arm flick")', 'id_ap_flick_window', 134, 5, 50), showIf='{id_ap_version} >= 4'),
+    ]},
+    {'label': 'Layers', 'content': [
+        dict(r('Toggled layers return to base after idle seconds (0 = never; the wiggle layer still returns after 15 s)',
+               'id_ap_layer_timeout', 136, 0, 120), showIf='{id_ap_version} >= 4'),
+        {'label': 'Wiggle layer (wiggle action "Timed layer switch")', 'type': 'dropdown', 'content': ['id_ap_wiggle_layer', 0, 137],
+         'showIf': '{id_ap_version} >= 4', 'options': [[f'Layer {i}', i] for i in range(1, 8)]},
     ]},
     {'label': 'About', 'content': [
         r('A+ firmware version (info only)', 'id_ap_version', 130, 0, 255),

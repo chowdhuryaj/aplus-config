@@ -7,10 +7,11 @@
 
   report_mouse_t pointing_device_task_aplus(report_mouse_t mouse_report);
   void ap_orient_report(report_mouse_t *r);
+  void ap_motion_task(report_mouse_t *r);
   report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
-        // First, so the cursor, better_dragscroll and mouse_gesture wiggles all see the rotated ball.
-        // drashna's flicks run earlier (module stage) and rotate in pointing_device_gestures_trigger.
+        // First, so the cursor, flicks, better_dragscroll and mouse_gesture wiggles all see the rotated ball.
         ap_orient_report(&mouse_report);
+        ap_motion_task(&mouse_report); // flick capture eats the ball while a flick is held or armed
         #if defined(BETTER_DRAGSCROLL)
             #if defined(PLOOPY_MSGESTURE_ENABLE)
                 pointing_device_task_mouse_gesture(mouse_report);

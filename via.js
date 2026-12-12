@@ -78,7 +78,24 @@ BASE.splice(BASE.length - SPECIAL.length);
 // Custom firmware: Ploopy group = definition's customKeycodes (0x7E00+i) plus OS_* and the drag-scroll tap dance.
 const OS_KEYS = [[0x7E40, 'OS_COPY', 'Copy', 'Copy (Cmd/Ctrl)'], [0x7E41, 'OS_PASTE', 'Paste', 'Paste (Cmd/Ctrl)'],
   [0x7E42, 'OS_CUT', 'Cut', 'Cut (Cmd/Ctrl)'], [0x7E43, 'OS_UNDO', 'Undo', 'Undo (Cmd/Ctrl)'],
-  [0x7E44, 'OS_REDO', 'Redo', 'Redo (Cmd/Ctrl)'], [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle, hold for momentary']];
+  [0x7E44, 'OS_REDO', 'Redo', 'Redo (Cmd/Ctrl)'],
+  [0x7E45, 'OS_APP_NEXT', 'Next app', 'Next app (OS): Cmd+Tab on macOS, Alt+Tab elsewhere. Repeat within 0.9 s to keep cycling; a click picks'],
+  [0x7E46, 'OS_APP_PREV', 'Prev app', 'Previous app (OS): Cmd+Shift+Tab on macOS, Alt+Shift+Tab elsewhere'],
+  [0x7E47, 'OS_ZOOM_IN', 'Zoom in', 'Zoom in (OS): Cmd+= on macOS, Ctrl+= elsewhere'],
+  [0x7E48, 'OS_ZOOM_OUT', 'Zoom out', 'Zoom out (OS): Cmd+- on macOS, Ctrl+- elsewhere'],
+  [0x7E49, 'OS_ZOOM_RST', 'Zoom reset', 'Actual size (OS): Cmd+0 on macOS, Ctrl+0 elsewhere'],
+  [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle, hold for momentary']];
+
+// One-click flick sets (custom firmware): matrix row 1, columns in this order. Unlisted directions get KC_NO.
+export const FLICK_DIRS = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
+export const FLICK_PRESETS = {
+  '4-way arrows': { N: 'KC_UP', S: 'KC_DOWN', W: 'KC_LEFT', E: 'KC_RGHT' },
+  'Zoom (Auto OS)': { N: 'OS_ZOOM_IN', S: 'OS_ZOOM_OUT', W: 'OS_ZOOM_RST' },
+  'App switch (OS)': { W: 'OS_APP_PREV', E: 'OS_APP_NEXT' },
+  'Browser (Windows)': { W: 'A(KC_LEFT)', E: 'A(KC_RGHT)', N: 'C(KC_T)', S: 'C(KC_W)' }, // back, forward, new tab, close tab
+  'Media': { N: 'KC_VOLU', S: 'KC_VOLD', W: 'KC_MPRV', E: 'KC_MNXT' },
+};
+export const flickPreset = name => FLICK_DIRS.map(d => parseKeycode(FLICK_PRESETS[name][d] ?? 'KC_NO'));
 
 let byCode, byName;
 // Switch the key tables between stock and custom firmware. Call again after reading the definition's customKeycodes.
@@ -398,6 +415,54 @@ export async function writeItem(dev, it, n) {
   await check(dev, [0x09, ch, id]);
 }
 
+// Last ball stroke from the firmware (value 138): seq counts strokes, dir 0-7 = E..NE or 255 when too short.
+export async function readGesture(dev) {
+  const r = await check(dev, [0x08, 0, 138]);
+  return { seq: r[3], dir: r[4], dist: r[5] | r[6] << 8, armed: !!(r[7] & 1), fourWay: !!(r[7] & 2) };
+}
+
+// ---- Full backup: keymap, macros and every custom setting in one JSON file ----
+export const BACKUP_FORMAT = 'aplus-config-backup', BACKUP_VERSION = 1;
+// Rows that only report (versions, features, plodah's usevia.app dummies) are never saved or written.
+export const isInfoOnly = it => /info only/i.test(it.label) || /^id_(dummy|feature_\w*|firmware_version|config_size|mcu_type|sensor_type|turbo_fire_keycode_count|ap_version|ap_gesture_test)$/.test(it.content[0]);
+
+// vals: Map of setting id -> value. Returns a plain object of the writable ones.
+export function settingsSnapshot(menus, vals) {
+  const out = {};
+  for (const it of menuItems(menus)) if (!isInfoOnly(it) && vals.has(it.content[0])) out[it.content[0]] = vals.get(it.content[0]);
+  return out;
+}
+
+// Throws a readable error unless f looks like an A+ or VIA backup. Returns f.
+export function validateBackup(f) {
+  if (!f || typeof f !== 'object' || Array.isArray(f)) throw new Error('Not a backup file (not a JSON object).');
+  if (f.format !== undefined && f.format !== BACKUP_FORMAT) throw new Error(`Unknown backup format "${f.format}".`);
+  if (f.version > BACKUP_VERSION) throw new Error(`Backup version ${f.version} is newer than this page (${BACKUP_VERSION}). Reload the page.`);
+  const layers = f.codes ?? f.layers;
+  if (!Array.isArray(layers) || !layers.every(Array.isArray)) throw new Error('Not an A+ or VIA backup file (no layers).');
+  if (f.macros !== undefined && !(Array.isArray(f.macros) && f.macros.every(m => typeof m === 'string'))) throw new Error('Bad macros in backup (must be a list of text).');
+  if (f.settings !== undefined) {
+    if (!f.settings || typeof f.settings !== 'object' || Array.isArray(f.settings)) throw new Error('Bad settings in backup (must be an object).');
+    for (const [id, n] of Object.entries(f.settings))
+      if (!Number.isInteger(n) || n < 0 || n > 0xFFFF) throw new Error(`Bad setting in backup: ${id} = ${JSON.stringify(n)}`);
+  }
+  return f;
+}
+
+// Saved settings -> [item, value] writes for this definition, skipping unchanged and unknown ids (plan.skipped).
+// Ids with several items (value width set by another setting) go last, through the item that shows once the rest is set.
+export function settingsPlan(menus, saved, vals) {
+  const items = menuItems(menus).filter(it => !isInfoOnly(it)), plan = [];
+  const of = id => items.filter(it => it.content[0] === id);
+  const known = Object.keys(saved).filter(id => of(id).length);
+  plan.skipped = Object.keys(saved).length - known.length;
+  const merged = new Map([...vals, ...known.map(id => [id, saved[id]])]);
+  const ids = known.filter(id => vals.get(id) !== saved[id]);
+  for (const id of [...ids.filter(id => of(id).length === 1), ...ids.filter(id => of(id).length > 1)])
+    plan.push([of(id).find(it => showIf(it.showIf, merged)) ?? of(id)[0], saved[id]]);
+  return plan;
+}
+
 // showIf like "{id_a} == 1 && {id_b} < 2". vals: Map or object of id -> number. Unsafe/odd expressions count as shown.
 export function showIf(expr, vals) {
   if (!expr) return true;
@@ -430,8 +495,11 @@ export class FakeAPlus {
     if (custom) { // what the firmware reports and its defaults (keymap.c, aplus_dynamic.c, plodah's ploopy_via.h)
       const set = (key, ...b) => this.values.set(key, b);
       set('0,0', 3); // plodah menus version
-      set('0,130', 3); // A+ firmware version: shows the drag scroll and orientation settings
+      set('0,130', 4); // A+ firmware version: shows the drag scroll, orientation and v4 flick settings
       set('0,132', 0); // orientation 0° (keymap.c eeconfig_init_aplus)
+      set('0,133', 30); set('0,134', 15); set('0,135', 0); // drag scroll idle exit 30 s, armed flick 1.5 s, 8-way (ap_upgrade)
+      set('0,136', 0); set('0,137', 1); // layer idle exit off, wiggle layer 1
+      set('0,138', 0, 255, 0, 0, 0); // gesture tester: no stroke yet
       [235, 236, 237, 238, 239, 240, 242, 243, 244, 245, 246].forEach(id => set('0,' + id, 1)); // every feature built in
       set('0,250', 1); set('0,251', 2); // PMW3360, RP2040
       set('0,121', 4); set('0,123', 2); set('0,124', 1); set('0,125', 160 >> 8, 160 & 0xFF); set('0,126', 0, 240); set('0,129', 0, 40);
@@ -444,6 +512,11 @@ export class FakeAPlus {
     this.keymap = this.defaults();
     this.macro = new Uint8Array(3907);
     this.pressed = 0;
+  }
+  // Demo stroke for the gesture tester, as the firmware records it (keymap.c flick_finish).
+  flick(dir, dist, armed = false, fourWay = false) {
+    const seq = (this.values.get('0,138')?.[0] ?? 0) + 1 & 0xFF;
+    this.values.set('0,138', [seq, dir, dist & 0xFF, dist >> 8 & 0xFF, +armed | +fourWay << 1]);
   }
   // Layer 1 is the left-hand copy on stock only. Custom firmware mirrors every layer itself, so its layer 1 is transparent.
   defaults() {

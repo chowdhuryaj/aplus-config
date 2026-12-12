@@ -5,7 +5,6 @@
     "layout": "LAYOUT",
     "modules": [
         "drashna/pointing_device_accel",
-        "drashna/pointing_device_gestures",
         "plodah/dragscroll_straighten",
         "plodah/morse_code",
         "plodah/pmw_rotation",

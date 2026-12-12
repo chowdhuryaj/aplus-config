@@ -152,6 +152,9 @@
             case GESTURE_ACTION_DRAGSCROLL:
                 better_dragscroll_toggle(true);
                 break;
+            default:
+                ap_gesture_action(action);
+                break;
         }
     }
 
