@@ -9,9 +9,17 @@
       if(state->count == 1){
         dragscrolltd_was_on = ds_state.enabled_bypress;
         dragscrolltd_held = false;
-        if(!dragscrolltd_was_on){
+        if(dragscrolltd_was_on){
+          better_dragscroll_momentary(false);
+          state->finished = true;
+        }
+        else{
           better_dragscroll_momentary(true);
         }
+      }
+      else if(state->count == 2){
+        better_dragscroll_momentary(false);
+        state->finished = true;
       }
     }
     void dragscrolltd_fin(tap_dance_state_t *state, void *user_data){
@@ -24,7 +32,7 @@
       }
       else{
         dragscrolltd_held = false;
-        better_dragscroll_momentary(!dragscrolltd_was_on);
+        better_dragscroll_set_toggled(!dragscrolltd_was_on);
       }
     }
     void dragscrolltd_rst(tap_dance_state_t *state, void *user_data){

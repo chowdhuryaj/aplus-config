@@ -187,7 +187,7 @@ enum {
     id_ap_gesture_test,  // 138, read-only: last flick for the page's tester
 };
 #define APLUS_FW_VERSION 4
-#define APLUS_CFG_REV 2
+#define APLUS_CFG_REV 3
 #define WIGGLE_LAYER_FALLBACK_S 15 // wiggle layer returns after this when layer_timeout is 0
 
 // Last stroke for the page's tester (Via 138): seq, direction (255 = too short), distance lo/hi,
@@ -655,7 +655,7 @@ report_mouse_t pointing_device_task_aplus(report_mouse_t r) {
     // Toggled drag scroll ends after ds_timeout idle seconds. Only row 0 is real buttons: while any is held
     // (a momentary drag key, the P_DRGTD hold, a combo) it stays. Lock, layer and permanent modes are separate flags.
     if (ap.ds_timeout && ds_state.enabled_bypress && !matrix_get_row(0) && timer_elapsed32(ap_activity) >= ap.ds_timeout * 1000UL) {
-        ds_state.enabled_bypress = false;
+        better_dragscroll_set_toggled(false);
         blink(1);
     }
     if (layer_changed) {
@@ -696,8 +696,14 @@ void keyboard_post_init_aplus(void) {
     eeconfig_read_user_datablock(&ap, APLUS_EE_OFFSET, sizeof(ap));
     if (ap.magic != APLUS_MAGIC) eeconfig_init_user(); // first boot after flashing: defaults for both blocks
     if (ap.cfg_rev != APLUS_CFG_REV) { // older A+ firmware: only the newer fields get defaults
+        uint8_t prev_rev = ap.cfg_rev > APLUS_CFG_REV ? 0 : ap.cfg_rev;
         ap_upgrade();
         ap_save();
+        if (prev_rev < 3) { // rev 3: toggled drag scroll ends on any click by default
+            ploopyvia_config_load();
+            ploopyvia_config.dragscroll_enable_end_on_keypress = true;
+            ploopyvia_config_save();
+        }
     }
     // Guard against bad EEPROM bytes: these are divisors / loop steps.
     ap.div_v = MAX(ap.div_v, 1);

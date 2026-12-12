@@ -725,7 +725,7 @@ $('#fwrite').onclick = guard(async () => {
   try {
     const dir = await showDirectoryPicker({ mode: 'readwrite' });
     try { await dir.getFileHandle('INFO_UF2.TXT'); } catch { throw new Error('That is not the RPI-RP2 drive'); }
-    const res = await fetch('./firmware/' + name);
+    const res = await fetch('./firmware/' + name, { cache: 'no-cache' });
     if (!res.ok) throw new Error(`${name} not found next to the page (HTTP ${res.status})`);
     const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
     await w.write(await res.arrayBuffer()); written = true;

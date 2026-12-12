@@ -15,6 +15,7 @@
 
 void better_dragscroll_toggle(bool pressed);
 void better_dragscroll_momentary(bool pressed);
+void better_dragscroll_set_toggled(bool enabled);
 #if defined(BETTER_DRAGSCROLL_SCRLK_ENABLE) || defined(BETTER_DRAGSCROLL_CAPLK_ENABLE) || defined(BETTER_DRAGSCROLL_NUMLK_ENABLE) || (defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS))
     bool led_update_better_dragscroll(led_t led_state);
 #endif //     #if defined(BETTER_DRAGSCROLL_SCRLK_ENABLE) || defined(BETTER_DRAGSCROLL_CAPLK_ENABLE) || defined(BETTER_DRAGSCROLL_NUMLK_ENABLE) || (defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS))
@@ -22,6 +23,7 @@ void better_dragscroll_momentary(bool pressed);
 typedef struct {
     bool enabled_bylock;
     bool enabled_bypress;
+    bool toggled; // A+: true only when enabled_bypress was toggled on (not held momentarily)
     bool sniper_a_enabled;
     bool sniper_b_enabled;
     bool dragaction_enabled;
@@ -31,6 +33,7 @@ typedef struct {
 dragscroll_state dragscroll_state_default = {
     .enabled_bylock = 0,
     .enabled_bypress = 0,
+    .toggled = 0,
     .sniper_a_enabled = 0,
     .sniper_b_enabled = 0,
     .dragaction_enabled = 0,

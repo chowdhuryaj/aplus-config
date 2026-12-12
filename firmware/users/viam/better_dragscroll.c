@@ -48,6 +48,7 @@
         dprintf("ds_tg\n");
         if(pressed){
             ds_state.enabled_bypress ^= 1;
+            ds_state.toggled = ds_state.enabled_bypress;
             if(ds_state.enabled_bypress){
                 better_dragscroll_resetacc();
             }
@@ -57,9 +58,31 @@
     void better_dragscroll_momentary(bool pressed){
         dprintf("ds_mo\n");
         ds_state.enabled_bypress = pressed;
+        ds_state.toggled = false;
         if(pressed){
             better_dragscroll_resetacc();
         }
+    }
+
+    void better_dragscroll_set_toggled(bool enabled){
+        bool was_on = ds_state.enabled_bypress;
+        ds_state.enabled_bypress = enabled;
+        ds_state.toggled = enabled;
+        if(enabled && !was_on){
+            better_dragscroll_resetacc();
+        }
+    }
+
+    static bool better_dragscroll_should_end_on_keypress(void){
+        #if defined(BETTER_DRAGSCROLL_INDEFINITE)
+            return false;
+        #elif defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
+            return ploopyvia_config.dragscroll_enable_end_on_keypress;
+        #elif defined(BETTER_DRAGSCROLL_END_ON_KEYPRESS)
+            return true;
+        #else
+            return false;
+        #endif
     }
 
     bool process_record_better_dragscroll(uint16_t keycode, keyrecord_t *record) {
@@ -74,6 +97,9 @@
             case BETTER_DRAG_ACTION_B_MOMENTARY:
                 ds_state.dragaction_enabled = record->event.pressed;
                 if(record->event.pressed){
+                    if(ds_state.toggled && better_dragscroll_should_end_on_keypress()){
+                        better_dragscroll_set_toggled(false);
+                    }
                     better_dragscroll_resetacc();
                     if(keycode == BETTER_DRAG_ACTION_B_MOMENTARY){
                         ds_state.dragaction_alt = true;
@@ -83,22 +109,23 @@
                     }
                 }
                 return false;
+            #if defined(TAP_DANCE_ENABLE) && defined(BETTER_DRAGSCROLL_TAPDANCE)
+                case TD(TD_DRAGSCROLL):
+                    return true; // tapdance.c handles toggling/holding drag scroll
+            #endif
+            case KB_DRAG_SCROLL:
+                return true; // ploopyco.c already toggled is_drag_scroll
 
-            #if !defined(BETTER_DRAGSCROLL_INDEFINITE)
-                default:
-                    if(record->event.pressed){
-                        #if defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
-                            if(ploopyvia_config.dragscroll_enable_end_on_keypress){
-                                ds_state.enabled_bypress = 0;
-                            }
-                        #else // defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
-                            #if defined(BETTER_DRAGSCROLL_END_ON_KEYPRESS)
-                                ds_state.enabled_bypress = 0;
-                            #endif // defined(BETTER_DRAGSCROLL_END_ON_KEYPRESS)
-                        #endif // defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
+            default:
+                if(record->event.pressed && better_dragscroll_should_end_on_keypress()){
+                    if(ds_state.toggled){
+                        better_dragscroll_set_toggled(false);
                     }
-                    break;
-            #endif // !defined(BETTER_DRAGSCROLL_INDEFINITE)
+                    #if !defined(PLOOPY_DRAGSCROLL_MOMENTARY)
+                        is_drag_scroll = false;
+                    #endif
+                }
+                break;
         }
         return true;
     }

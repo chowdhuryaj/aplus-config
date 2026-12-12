@@ -1,17 +1,22 @@
 #include QMK_KEYBOARD_H
 bool process_record_aplus(uint16_t keycode, keyrecord_t *record);
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+    #if defined(BETTER_DRAGSCROLL)
+        bool ds_cont = process_record_better_dragscroll(keycode, record);
+    #endif // defined(BETTER_DRAGSCROLL)
     if (!process_record_aplus(keycode, record)) {
         return false;
     }
 
-    #if defined(BETTER_DRAGSCROLL)
-        process_record_better_dragscroll(keycode, record);
-    #endif // defined(BETTER_DRAGSCROLL)
-    process_record_dpi(keycode, record);
     #if defined(PLOOPY_MSGESTURE_ENABLE)
         process_record_msgesture();
     #endif // defined(PLOOPY_MSGESTURE_ENABLE)
+    #if defined(BETTER_DRAGSCROLL)
+        if (!ds_cont) {
+            return false;
+        }
+    #endif // defined(BETTER_DRAGSCROLL)
+    process_record_dpi(keycode, record);
 
     switch (keycode) {
 

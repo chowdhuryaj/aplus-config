@@ -295,6 +295,7 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
     assert.equal(v.showIf(it.showIf, { id_ap_version: 3 }), false, id);
   }
   assert.deepEqual(item('id_ap_flick_ways').options.map(o => o[1]), [0, 1]);
+  assert.equal(await v.readItem(f, item('id_dragscroll_enable_end_on_keypress')), 1);
   await v.writeItem(f, item('id_ap_ds_timeout'), 0);
   assert.equal(await v.readItem(f, item('id_ap_ds_timeout')), 0);
   // wiggle actions: plodah's (no jiggler) plus A+ arm flick 4, sniper 5, DPI cycle 6 (mouse_gesture.h)

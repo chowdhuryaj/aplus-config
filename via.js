@@ -84,7 +84,7 @@ const OS_KEYS = [[0x7E40, 'OS_COPY', 'Copy', 'Copy (Cmd/Ctrl)'], [0x7E41, 'OS_PA
   [0x7E47, 'OS_ZOOM_IN', 'Zoom in', 'Zoom in (OS): Cmd+= on macOS, Ctrl+= elsewhere'],
   [0x7E48, 'OS_ZOOM_OUT', 'Zoom out', 'Zoom out (OS): Cmd+- on macOS, Ctrl+- elsewhere'],
   [0x7E49, 'OS_ZOOM_RST', 'Zoom reset', 'Actual size (OS): Cmd+0 on macOS, Ctrl+0 elsewhere'],
-  [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle, hold for momentary']];
+  [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle (any click exits and passes through), hold for momentary']];
 
 // One-click flick sets (custom firmware): matrix row 1, columns in this order. Unlisted directions get KC_NO.
 export const FLICK_DIRS = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
@@ -495,6 +495,7 @@ export class FakeAPlus {
     if (custom) { // what the firmware reports and its defaults (keymap.c, aplus_dynamic.c, plodah's ploopy_via.h)
       const set = (key, ...b) => this.values.set(key, b);
       set('0,0', 3); // plodah menus version
+      set('0,28', 1); // drag scroll ends on click (config.h BETTER_DRAGSCROLL_END_ON_KEYPRESS)
       set('0,130', 4); // A+ firmware version: shows the drag scroll, orientation and v4 flick settings
       set('0,132', 0); // orientation 0° (keymap.c eeconfig_init_aplus)
       set('0,133', 30); set('0,134', 15); set('0,135', 0); // drag scroll idle exit 30 s, armed flick 1.5 s, 8-way (ap_upgrade)
