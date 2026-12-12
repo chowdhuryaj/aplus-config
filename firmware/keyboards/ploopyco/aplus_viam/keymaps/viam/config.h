@@ -3,11 +3,11 @@
 #include "common.h"
 
 // plodah's settings block lives at offset 0; the A+ block at APLUS_EE_OFFSET.
-#define EECONFIG_USER_DATA_SIZE 320
+#define EECONFIG_USER_DATA_SIZE 384
 #define APLUS_EE_OFFSET 96
-#define APLUS_DYN_OFFSET 128 // tap dances + combos
+#define APLUS_DYN_OFFSET 128 // 16 tap dances + 16 physical combos + colours
 // Bump on any EEPROM layout change: QMK then reads zeros, the A+ magic fails and defaults load.
-#define EECONFIG_USER_DATA_VERSION 0xA7000004
+#define EECONFIG_USER_DATA_VERSION 0xA7000005
 
 #define TAPPING_TERM_PER_KEY
 #define COMBO_TERM_PER_COMBO

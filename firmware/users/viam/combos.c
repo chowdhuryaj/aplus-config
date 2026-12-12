@@ -71,9 +71,6 @@
     #if defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS) && defined(COMBO_SHOULD_TRIGGER)
 
         bool combo_should_trigger(uint16_t combo_index, combo_t *combo, uint16_t keycode, keyrecord_t *record) {
-            if (combo_index >= combo_count_raw()) {
-                return true; // A+: user combos from the Settings menu are always on
-            }
             if (ploopyvia_config.combos_enabled){
                 return true;
             }

@@ -98,11 +98,13 @@ export const FLICK_PRESETS = {
 export const flickPreset = name => FLICK_DIRS.map(d => parseKeycode(FLICK_PRESETS[name][d] ?? 'KC_NO'));
 
 let byCode, byName;
+export const TD_COUNT = 16, COMBO_COUNT = 16, COMBO_GLOBAL = 255;
+
 // Switch the key tables between stock and custom firmware. Call again after reading the definition's customKeycodes.
 export function useFirmware(custom = false, defs = []) {
   const ploopy = custom
     ? [...defs.map((d, i) => /Jiggler/.test(d.name) ? null : [0x7E00 + i, d.name, d.shortName || d.name, d.title || d.name]).filter(Boolean), ...OS_KEYS, // jiggler is not built: skip it, keep the index
-       ...Array.from({ length: 8 }, (_, i) => [0x5701 + i, `TD(${i + 1})`, `Tap dance ${i + 1}`, `Tap dance ${i + 1}: set tap, hold and double tap in Settings`])]
+       ...Array.from({ length: TD_COUNT }, (_, i) => [0x5701 + i, `TD(${i + 1})`, `Tap dance ${i + 1}`, `Tap dance ${i + 1}: set tap, hold, double tap and tap+hold`])]
     : STOCK_PLOOPY;
   KEYS.splice(0, KEYS.length, ...BASE, ...ploopy.map(([code, name, label, tip]) => ({ code, name, label, tip, group: 'Ploopy' })), ...SPECIAL);
   byCode = new Map(KEYS.map(k => [k.code, k]));
@@ -496,7 +498,7 @@ export class FakeAPlus {
       const set = (key, ...b) => this.values.set(key, b);
       set('0,0', 3); // plodah menus version
       set('0,28', 1); // drag scroll ends on click (config.h BETTER_DRAGSCROLL_END_ON_KEYPRESS)
-      set('0,130', 4); // A+ firmware version: shows the drag scroll, orientation and v4 flick settings
+      set('0,130', 5); // A+ firmware version: v5 adds 16 tap dances and 16 physical-button combos
       set('0,132', 0); // orientation 0° (keymap.c eeconfig_init_aplus)
       set('0,133', 30); set('0,134', 15); set('0,135', 0); // drag scroll idle exit 30 s, armed flick 1.5 s, 8-way (ap_upgrade)
       set('0,136', 0); set('0,137', 1); // layer idle exit off, wiggle layer 1
@@ -505,7 +507,8 @@ export class FakeAPlus {
       set('0,250', 1); set('0,251', 2); // PMW3360, RP2040
       set('0,121', 4); set('0,123', 2); set('0,124', 1); set('0,125', 160 >> 8, 160 & 0xFF); set('0,126', 0, 240); set('0,129', 0, 40);
       set('0,142', 0, 50);
-      for (let i = 0; i < 8; i++) set(`0,140,${i},4`, 0, 200);
+      for (let i = 0; i < TD_COUNT; i++) set(`0,140,${i},4`, 0, 200);
+      for (let i = 0; i < COMBO_COUNT; i++) set(`0,141,${i},1`, COMBO_GLOBAL);
       [[180, 220], [66, 240], [0, 255], [128, 255], [128, 255], [128, 255], [128, 255], [128, 255], [10, 250], [240, 250]]
         .forEach(([h, s], i) => set(`0,143,${i}`, h, s)); // stock colours: NAVBLUE, NAVGREEN, RED, CYAN..., GESTUREYELLOW, OPTIONCHANGED
       [6, 9, 12, 16, 24].forEach((d, i) => set(`0,31,${i}`, d)); // DPI presets x100

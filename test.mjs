@@ -65,7 +65,7 @@ assert.equal(v.labelOf(0x7E00), 'DPI');
 assert.equal(v.nameOf(0x7E41), 'OS_PASTE');
 assert.equal(v.parseKeycode('OS_COPY'), 0x7E40);
 assert.equal(v.labelOf(0x5700), 'Drag scroll');
-assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 11 + 8);
+assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 11 + 16);
 // OS-aware zoom: QK_USER_7..9 (keymap.c user_keycodes)
 assert.deepEqual(['OS_ZOOM_IN', 'OS_ZOOM_OUT', 'OS_ZOOM_RST'].map(v.parseKeycode), [0x7E47, 0x7E48, 0x7E49]);
 assert.equal(v.labelOf(0x7E49), 'Zoom reset');
@@ -227,19 +227,23 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
 {
   const f = new v.FakeAPlus({ custom: true });
   const td = (i, fld) => ({ type: 'keycode', content: [`id_td${i}_${fld}`, 0, 140, i, fld] });
-  const cb = (i, fld) => ({ type: 'keycode', content: [`id_cb${i}_${fld}`, 0, 141, i, fld] });
+  const cbMask = i => ({ type: 'range', options: [0, 255], content: [`id_cb${i}_m`, 0, 141, i, 0] });
+  const cbLayer = i => ({ type: 'dropdown', options: [['Global', 255], ['L0', 0], ['L1', 1]], content: [`id_cb${i}_l`, 0, 141, i, 1] });
+  const cbOut = i => ({ type: 'keycode', content: [`id_cb${i}_o`, 0, 141, i, 2] });
   const col = i => ({ type: 'color', content: [`id_col${i}`, 0, 143, i] });
   const dpi = i => ({ type: 'range', options: [0, 120], content: [`id_dpi${i}`, 0, 31, i] });
   await v.writeItem(f, td(0, 0), 0x0106); await v.writeItem(f, td(0, 1), 0x0119); await v.writeItem(f, td(3, 0), 0xD9);
-  await v.writeItem(f, cb(0, 0), 0xD1); await v.writeItem(f, cb(0, 1), 0xD2); await v.writeItem(f, cb(0, 4), 0x0106);
+  await v.writeItem(f, cbMask(0), 0b00000101); await v.writeItem(f, cbLayer(0), 1); await v.writeItem(f, cbOut(0), 0x0106);
   await v.writeItem(f, col(5), 0x1234);
   assert.equal(await v.readItem(f, td(0, 0)), 0x0106);
   assert.equal(await v.readItem(f, td(0, 1)), 0x0119);
   assert.equal(await v.readItem(f, td(3, 0)), 0xD9);
   assert.equal(await v.readItem(f, td(1, 0)), 0);
-  assert.equal(await v.readItem(f, cb(0, 1)), 0xD2);
-  assert.equal(await v.readItem(f, cb(0, 4)), 0x0106);
-  assert.equal(await v.readItem(f, cb(1, 0)), 0);
+  assert.equal(await v.readItem(f, cbMask(0)), 0b00000101);
+  assert.equal(await v.readItem(f, cbLayer(0)), 1);
+  assert.equal(await v.readItem(f, cbOut(0)), 0x0106);
+  assert.equal(await v.readItem(f, cbMask(1)), 0);
+  assert.equal(await v.readItem(f, cbLayer(1)), 255);
   assert.equal(await v.readItem(f, col(5)), 0x1234);
   assert.equal(await v.readItem(f, col(0)), 180 << 8 | 220); // seeded stock colour
   assert.equal(await v.readItem(f, col(9)), 240 << 8 | 250);
@@ -258,7 +262,8 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   assert.equal(await v.readItem(f, rng(126, 2880)), 240);
   assert.equal(await v.readItem(f, rng(129, 1000)), 40);
   assert.equal(await v.readItem(f, rng(142, 500)), 50);
-  for (let i = 0; i < 8; i++) assert.equal(await v.readItem(f, { type: 'range', options: [100, 1000], content: ['t', 0, 140, i, 4] }), 200);
+  for (let i = 0; i < 16; i++) assert.equal(await v.readItem(f, { type: 'range', options: [100, 1000], content: ['t', 0, 140, i, 4] }), 200);
+  for (let i = 1; i < 16; i++) assert.equal(await v.readItem(f, { type: 'dropdown', options: [['Global', 255], ['L0', 0]], content: ['l', 0, 141, i, 1] }), 255);
   // the real definition reads cleanly: every shared-free item answers, combos and tap dances start empty
   const def = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./firmware/aplus-viam.json', import.meta.url)));
   for (const it of v.menuItems(def.menus)) await v.readItem(f, it);
@@ -283,7 +288,7 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   const labels = new Set(def.menus.flatMap(m => m.content).map(sec => sec.label));
   assert.ok(collapse.length > 0);
   for (const name of collapse) assert.ok(labels.has(name), `COLLAPSE_SECS: no section "${name}"`);
-  assert.equal(await v.readItem(f, v.menuItems(def.menus).find(it => it.content[0] === 'id_ap_version')), 4);
+  assert.equal(await v.readItem(f, v.menuItems(def.menus).find(it => it.content[0] === 'id_ap_version')), 5);
   // v4 settings: ids 133-135, shown only on A+ firmware v4, seeded with the firmware defaults
   const item = id => v.menuItems(def.menus).find(it => it.content[0] === id);
   for (const [id, vid, dflt] of [['id_ap_ds_timeout', 133, 30], ['id_ap_flick_window', 134, 15], ['id_ap_flick_ways', 135, 0]]) {
@@ -328,8 +333,10 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   await v.writeItem(src, item('id_ap_layer_timeout'), 20);
   await v.writeItem(src, item('id_ap_wiggle_layer'), 3);
   await v.writeItem(src, item('id_gesture_action_v'), 7);
-  await v.writeItem(src, item('id_ap_td2_hold'), 0x0106);
-  await v.writeItem(src, item('id_ap_combo1_out'), 0xD3);
+  await v.writeItem(src, item('id_ap_td15_hold'), 0x0106);
+  await v.writeItem(src, item('id_ap_combo15_mask'), 0b00100001);
+  await v.writeItem(src, item('id_ap_combo15_layer'), 2);
+  await v.writeItem(src, item('id_ap_combo15_out'), 0xD3);
   await v.writeItem(src, item('id_ap_col4'), 0x2040);
   await v.writeKey(src, 5, 1, 0, 0x7E47);
   const sd = await v.readDevice(src), svals = await readAll(src);
@@ -338,10 +345,12 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   assert.equal(v.validateBackup(file), file);
   assert.ok(!('id_ap_version' in file.settings) && !('id_dummy' in file.settings));
   assert.equal(file.settings.id_ap_ds_timeout, 45);
+  assert.equal(file.settings.id_ap_combo15_mask, 0b00100001);
+  assert.equal(file.settings.id_ap_combo15_layer, 2);
   const dst = new v.FakeAPlus({ custom: true }), dvals = await readAll(dst);
   const plan = v.settingsPlan(def.menus, file.settings, dvals);
   assert.equal(plan.skipped, 0);
-  assert.equal(plan.length, 8); // only the changed ones are written
+  assert.equal(plan.length, 10); // only the changed ones are written
   for (const [it, n] of plan) await v.writeItem(dst, it, n);
   const rp = v.restorePlan(file, 3, 8);
   for (const [l, r, c, code] of rp) await v.writeKey(dst, l, r, c, code);

@@ -39,9 +39,41 @@ main { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 20px
 .btn b { font-size: 13px; word-break: break-word; }
 .btn span { font-size: 10px; color: var(--muted); }
 .btn.sel { border-color: var(--lime); box-shadow: 0 0 0 2px var(--lime) inset; }
-body.picking .btn.sel { border-color: var(--line); box-shadow: none; } /* a Settings field is being edited, not this button */
+.btn.combo-sel { border-color: var(--nav); box-shadow: 0 0 0 2px var(--nav) inset; background: color-mix(in srgb, var(--nav) 16%, var(--card2)); }
+.btn.combo-hov { border-color: var(--media); box-shadow: 0 0 0 2px var(--media) inset; }
+body.picking .btn.sel { border-color: var(--line); box-shadow: none; } /* a Settings/Combo field is being edited, not this button */
 .btn.down { background: var(--lime); color: var(--bg); }
 .btn.down span { color: var(--bg); }
+.tdvis { display: flex; flex-direction: column; gap: 1px; width: 100%; align-items: stretch; line-height: 1.15; }
+.tdline { display: flex; gap: 3px; align-items: baseline; justify-content: center; font-size: 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tdline i { font-style: normal; font-family: var(--mono); font-size: 9px; color: var(--lime); font-weight: 700; flex-shrink: 0; }
+.tdline b { font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tdbar { border: 1px solid var(--line); background: var(--card2); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.tdbar-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.tdbar-head .row { margin: 0; gap: 6px; }
+.tdgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 560px) { .tdgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tdslot { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 24px 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); text-align: left; min-height: 46px; }
+.tdslot:hover { border-color: var(--lime); }
+.tdslot.on { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime) inset; background: color-mix(in srgb, var(--lime) 10%, var(--card)); }
+.tdslot.empty { border-style: dashed; }
+.tdslot small { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.tdslot strong { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tdslot.empty strong { color: var(--muted); font-weight: 400; }
+.tdslot .x { position: absolute; top: 4px; right: 4px; border: 0; background: none; padding: 0 4px; font-size: 13px; color: var(--muted); line-height: 1.2; border-radius: 4px; }
+.tdslot .x:hover { color: var(--err); background: var(--card2); }
+.combo-banner { background: color-mix(in srgb, var(--nav) 16%, var(--card2)); border: 1px solid var(--nav); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.combo-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: var(--card2); display: flex; flex-direction: column; gap: 8px; }
+.combo-card.editing { border-color: var(--nav); box-shadow: 0 0 0 1px var(--nav) inset; }
+.combo-card .row { margin: 0; justify-content: space-between; }
+.combo-keys { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cpill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); font-size: 12px; }
+.cpill small { color: var(--muted); font-size: 10px; }
+.scope-tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.scope-tag.global { border-color: var(--nav); color: var(--nav); }
+#layercombos { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.lc-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; padding: 4px 8px; border-radius: 6px; background: var(--card2); border: 1px solid var(--line); cursor: pointer; }
+.lc-item:hover { border-color: var(--media); }
 .ball { position: absolute; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #e66, #822); opacity: .8; pointer-events: none; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; box-shadow: 0 0 0 1px #0006; }
 #info { margin-top: 12px; font-family: var(--mono); font-size: 12px; color: var(--muted); min-height: 3em; }
@@ -117,11 +149,13 @@ ol.steps > li { margin-bottom: 12px; }
     <div id="device"></div>
     <div id="virt" class="virt"></div>
     <div id="info">Pick a button, then pick what it does.</div>
+    <div id="layercombos"></div>
   </section>
 
   <section class="card">
     <nav class="tabs" id="pages" style="margin-bottom:14px"></nav>
     <div id="picker" class="picker hidden" role="status"><span id="pickertext"></span><button id="pickercancel">Cancel</button></div>
+    <div id="tdbar" class="tdbar hidden"></div>
 
     <div data-page="Keys">
       <input type="search" id="keyfilter" placeholder="Search keys: label, QMK name or description" aria-label="Search keys">
@@ -143,6 +177,10 @@ ol.steps > li { margin-bottom: 12px; }
       <div id="layerkeys"></div>
       <h3>Hold for a layer, tap for a key</h3>
       <div class="row"><select id="ltlayer"></select><input type="text" id="ltkey" placeholder="KC_A" size="10"><button id="ltset">Set</button></div>
+    </div>
+
+    <div data-page="Combos" class="hidden">
+      <div id="combobox"></div>
     </div>
 
     <div data-page="Macros" class="hidden">
@@ -218,6 +256,7 @@ const el = (tag, props = {}, ...kids) => {
 
 let dev = null, pending = null, data = null, layer = 0, sel = 0, page = 'Keys', group = 'Letters';
 let def = null, vals = new Map(); // custom firmware: VIA definition and current setting values by id
+let tdSlot = null, comboEdit = null, comboHover = null; // inline TD slot & physical combo editor state
 const BACKUP_KEY = 'aplus-backup-before-flash';
 const DIRS = ['East', 'South-East', 'South', 'South-West', 'West', 'North-West', 'North', 'North-East'];
 const ARROWS = '→↘↓↙←↖↑↗';
@@ -247,7 +286,7 @@ async function load(d, label) {
   try {
     const nd = await v.readDevice(d);
     if (pending !== d) return;
-    dev = d; data = nd; slot = null; sel = v.clampSel(sel, nd.rows); gesture = null;
+    dev = d; data = nd; slot = null; tdSlot = null; comboEdit = null; comboHover = null; sel = v.clampSel(sel, nd.rows); gesture = null;
     $('#macros').replaceChildren(); // the editor must show this device's macros
     await setupFirmware();
     if (pending !== d) return;
@@ -294,56 +333,116 @@ navigator.hid?.addEventListener('disconnect', e => {
   if (dev?.hid === e.device) { dev = null; data = null; status('A+ unplugged.', true); draw(); }
 });
 
+// ---- Tap dance & physical-button combo helpers ----
+const TD_FIELDS = [['tap', 'Tap', 'T'], ['hold', 'Hold', 'H'], ['dtap', 'Double tap', '2×'], ['taphold', 'Tap+Hold', 'T+H']];
+const findItem = id => def?.menus ? v.menuItems(def.menus).find(it => it.content[0] === id) : null;
+const writeSetting = async (id, val) => { const it = findItem(id); if (!it) throw new Error(`Missing setting ${id}`); await v.writeItem(dev, it, val); vals.set(id, val); };
+const tdIdx = code => code >= 0x5701 && code <= 0x5700 + v.TD_COUNT ? code - 0x5701 : -1;
+const tdVal = (i, f) => vals.get(`id_ap_td${i}_${f}`) || 0;
+const tdTerm = i => vals.get(`id_ap_td${i}_term`) || 200;
+const tdSlots = i => TD_FIELDS.map(([f, name, short]) => ({ f, name, short, code: tdVal(i, f) }));
+const tdRefs = i => data?.keymap ? data.keymap.flat().filter(c => c === 0x5701 + i).length : 0;
+const tdHasData = i => TD_FIELDS.some(([f]) => tdVal(i, f));
+const tdUsedCount = () => Array.from({ length: v.TD_COUNT }, (_, i) => i).filter(i => tdRefs(i) || tdHasData(i)).length;
+const tdNextFree = () => { for (let i = 0; i < v.TD_COUNT; i++) if (!tdRefs(i) && !tdHasData(i)) return i; return -1; };
+// Matches aplus_dynamic.c kc_down(): basic/mouse/media, modded keys, MO(), TG(), TO().
+const tdSupports = code => code > 0 && (code <= 0xFF || (code >= 0x100 && code < 0x2000) || [0x5200, 0x5220, 0x5260].includes(code & ~0x1F));
+const tdSummaryText = i => {
+  const parts = tdSlots(i).filter(s => s.code).map(s => `${s.name}: ${v.labelOf(s.code)}`);
+  return parts.length ? `${parts.join(' · ')} (${tdTerm(i)} ms)` : '(empty)';
+};
+const comboMask = i => vals.get(`id_ap_combo${i}_mask`) || 0;
+const comboLayer = i => vals.has(`id_ap_combo${i}_layer`) ? vals.get(`id_ap_combo${i}_layer`) : v.COMBO_GLOBAL;
+const comboOut = i => vals.get(`id_ap_combo${i}_out`) || 0;
+const comboCols = mask => Array.from({ length: 8 }, (_, c) => c).filter(c => mask & (1 << c));
+const comboUsed = i => comboMask(i) !== 0 || comboOut(i) !== 0;
+const comboUsedCount = () => Array.from({ length: v.COMBO_COUNT }, (_, i) => i).filter(comboUsed).length;
+const comboNextFree = () => { for (let i = 0; i < v.COMBO_COUNT; i++) if (!comboUsed(i)) return i; return -1; };
+const comboValid = i => comboCols(comboMask(i)).length >= 2 && comboOut(i) > 0;
+const comboScopeLabel = l => l === v.COMBO_GLOBAL ? 'Global' : `L${l} ${layerNames()[l] || ''}`.trim();
+const comboBtnText = (c, l) => {
+  const b = v.BUTTONS[c]?.label || `B${c}`;
+  const k = data?.keymap?.[l]?.[c];
+  return k != null ? `${b} (${v.labelOf(k)})` : b;
+};
+
+// Render button cap: shows tap dance slots inline when assigned TD(1..16).
+function renderBtnCap(code, subLabel) {
+  const ti = data?.custom && def?.menus ? tdIdx(code) : -1;
+  if (ti >= 0) {
+    const filled = tdSlots(ti).filter(s => s.code);
+    const body = filled.length
+      ? el('div', { className: 'tdvis' }, ...filled.map(s => el('div', { className: 'tdline' }, el('i', { textContent: s.short }), el('b', { textContent: v.labelOf(s.code) }))))
+      : el('b', { textContent: `TD(${ti + 1})` });
+    return [body, el('span', { textContent: `${subLabel} · TD${ti + 1}` })];
+  }
+  return [el('b', { textContent: code == null ? '—' : v.labelOf(code) }), el('span', { textContent: subLabel })];
+}
+
 // ---- Drawing ----
 const U = 62;
 // Layer pills; on custom firmware each has a dot in that layer's LED colour.
 function drawLayerTabs() {
   const dot = i => { const c = vals.get('id_ap_col' + i); return c == null ? '' : el('i', { className: 'dot', style: `background:${hsv2hex(c >> 8, c & 0xFF)}` }); };
   $('#layers').replaceChildren(...layerNames().map((n, i) =>
-    el('button', { className: i === layer ? 'on' : '', onclick: () => { layer = i; draw(); } }, dot(i), `${i} ${n}`)));
+    el('button', { className: i === layer ? 'on' : '', onclick: () => { layer = i; tdSlot = null; draw(); } }, dot(i), `${i} ${n}`)));
 }
 function draw() {
   drawLayerTabs();
   document.body.classList.toggle('picking', !!slot);
   $('#picker').classList.toggle('hidden', !slot);
   $('#pickertext').textContent = slot ? `Picking key for ${slot.label}` : '';
+  const editMask = page === 'Combos' && comboEdit != null ? comboMask(comboEdit) : 0;
+  const hovMask = comboHover != null ? comboMask(comboHover) : 0;
   const dv = $('#device');
   dv.replaceChildren(
     el('div', { className: 'ball', style: `left:${1.75 * U}px;top:${2.2 * U}px;width:${1.25 * U}px;height:${1.25 * U}px` }),
     ...v.BUTTONS.map((b, c) => {
-      const code = data?.keymap[layer][c];
+      const code = data?.keymap[layer][c], ti = data?.custom && def?.menus ? tdIdx(code) : -1;
+      const inEdit = !!(editMask & (1 << c)), inHov = !!(hovMask & (1 << c));
+      const cls = 'btn' + (inEdit ? ' combo-sel' : inHov ? ' combo-hov' : c === sel && page !== 'Combos' ? ' sel' : '');
+      const tip = code == null ? b.label : ti >= 0 ? `TD(${ti + 1}) — ${tdSummaryText(ti)}` : v.tipOf(code);
       return el('div', {
-        className: 'btn' + (c === sel ? ' sel' : ''), dataset: { col: c },
+        className: cls, dataset: { col: c },
         style: `left:${b.x * U}px;top:${b.y * U}px;width:${b.w * U - 6}px;height:${b.h * U - 6}px`,
-        title: code == null ? b.label : v.tipOf(code),
-        ...pressable(() => { sel = c; slot = null; draw(); }),
-      }, el('b', { textContent: code == null ? '—' : v.labelOf(code) }), el('span', { textContent: b.label }));
+        title: page === 'Combos' && comboEdit != null ? `Click to ${inEdit ? 'remove' : 'add'} ${b.label} in Combo ${comboEdit + 1}` : tip,
+        ...pressable(() => {
+          if (page === 'Combos' && comboEdit != null) return toggleComboBtn(comboEdit, c);
+          sel = c; slot = null; tdSlot = null; draw();
+        }),
+      }, ...renderBtnCap(code, b.label));
     }));
   drawVirtual();
-  const code = data?.keymap[layer][sel];
-  $('#info').textContent = code == null ? 'Connect the A+ or open the demo.' :
-    `${selName(sel)}, layer ${layer}: ${v.nameOf(code)}  (0x${code.toString(16).toUpperCase().padStart(4, '0')})`;
+  const code = data?.keymap[layer][sel], ti = data?.custom && def?.menus ? tdIdx(code) : -1;
+  $('#info').textContent = code == null ? 'Connect the A+ or open the demo.'
+    : ti >= 0 ? `${selName(sel)}, layer ${layer}: TD(${ti + 1}) — ${tdSummaryText(ti)}`
+    : `${selName(sel)}, layer ${layer}: ${v.nameOf(code)}  (0x${code.toString(16).toUpperCase().padStart(4, '0')})`;
+  drawLayerCombos();
   $('#stockinfo').classList.toggle('hidden', !!data?.custom);
   $('#pages').replaceChildren(...pageList().map(p =>
-    el('button', { textContent: p, className: p === page ? 'on' : '', onclick: () => { page = p; if (!PICKERS.includes(p)) slot = null; draw(); } })));
+    el('button', { textContent: p, className: p === page ? 'on' : '', onclick: () => { page = p; if (!PICKERS.includes(p)) slot = null; if (p !== 'Combos') comboHover = null; draw(); } })));
   document.querySelectorAll('[data-page]').forEach(e => e.classList.toggle('hidden', e.dataset.page !== page));
+  drawTdBar();
   drawKeys(); drawLayers();
+  if (page === 'Combos') drawCombos();
   if (page === 'Macros') drawMacros();
   if (page === 'Test') drawGesture();
   schedulePoll();
 }
-const PICKERS = ['Keys', 'Layers', 'Any']; // pages a Settings key field can be filled from
+const PICKERS = ['Keys', 'Layers', 'Any']; // pages a Settings/Combo key field can be filled from
 
-// Test tab only on custom firmware: stock does not report button state
-const pageList = () => ['Keys', 'Layers', 'Macros', 'Any', ...data?.custom ? ['Test'] : [], 'Device', ...data?.custom ? ['Settings'] : [], 'Flash'];
+// Test & Combos tabs only on custom firmware
+const pageList = () => ['Keys', 'Layers', ...data?.custom ? ['Combos'] : [], 'Macros', 'Any', ...data?.custom ? ['Test'] : [], 'Device', ...data?.custom ? ['Settings'] : [], 'Flash'];
 const groupList = () => [...new Set(v.KEYS.map(k => k.group)), 'Macros'];
 
 // Firmware-fired keys: flick compass (row 1) and knob ticks (row 2). Same select-then-pick as the buttons.
 function drawVirtual() {
   const vk = (i, arrow, title) => {
-    const code = data.keymap[layer][i];
-    return el('div', { className: 'btn vk' + (i === sel ? ' sel' : ''), title: title + ': ' + v.tipOf(code), ...pressable(() => { sel = i; slot = null; draw(); }) },
-      el('span', { textContent: arrow }), el('b', { textContent: v.labelOf(code) }));
+    const code = data.keymap[layer][i], ti = def?.menus ? tdIdx(code) : -1;
+    const tip = ti >= 0 ? `${title}: TD(${ti + 1}) — ${tdSummaryText(ti)}` : `${title}: ${v.tipOf(code)}`;
+    const lbl = ti >= 0 ? (tdSlots(ti).filter(s => s.code).map(s => v.labelOf(s.code)).slice(0, 2).join('/') || `TD${ti + 1}`) : v.labelOf(code);
+    return el('div', { className: 'btn vk' + (i === sel && page !== 'Combos' ? ' sel' : ''), title: tip, ...pressable(() => { sel = i; slot = null; tdSlot = null; draw(); }) },
+      el('span', { textContent: arrow }), el('b', { textContent: lbl }));
   };
   if (!data?.custom) return $('#virt').replaceChildren();
   const at = [5, 6, 7, 4, -1, 0, 3, 2, 1]; // compass cells row by row -> direction index
@@ -464,16 +563,231 @@ function drawGesture() {
     demo ? el('p', { className: 'muted small', textContent: 'Demo: click a direction to fake a flick.' }) : ''));
 }
 
+// ---- Inline Tap Dance bar (above Keys/Layers/Any on custom firmware) ----
+function drawTdBar() {
+  const bar = $('#tdbar');
+  const show = !!data?.custom && !!def?.menus && !slot && PICKERS.includes(page) && sel < 8;
+  bar.classList.toggle('hidden', !show);
+  if (!show) return;
+  const code = data.keymap[layer][sel], ti = tdIdx(code), used = tdUsedCount();
+  const activeField = ti >= 0 ? (tdSlot || 'tap') : null;
+  const headLeft = ti >= 0
+    ? el('div', { className: 'row' },
+        el('b', { textContent: `${selName(sel)} · TD(${ti + 1})` }),
+        el('span', { className: 'muted small', textContent: 'Pick a slot, then click a key below' }))
+    : el('div', { className: 'row' },
+        el('b', { textContent: `${selName(sel)}` }),
+        el('span', { className: 'muted small', textContent: 'Click Hold / Double tap / Tap+Hold to make this a tap dance' }));
+  const headRight = el('div', { className: 'row' },
+    el('span', { className: 'badge', textContent: `${used} / ${v.TD_COUNT} TD` }),
+    ...(ti >= 0 ? [
+      el('label', { className: 'small muted', title: 'Tapping term (ms)' },
+        el('input', { type: 'range', min: 100, max: 1000, step: 10, value: tdTerm(ti), style: 'width:6em;vertical-align:middle',
+          oninput: e => { e.target.nextSibling.textContent = e.target.value + ' ms'; },
+          onchange: guard(async e => { const ms = +e.target.value; await writeSetting(`id_ap_td${ti}_term`, ms); buildSettings(); status(`Saved TD(${ti + 1}) timing = ${ms} ms`); draw(); }) }),
+        el('span', { className: 'mono', style: 'margin-left:4px', textContent: `${tdTerm(ti)} ms` })),
+      el('button', { className: 'small', title: 'Replace TD with its Tap key and free this slot if unused elsewhere', textContent: 'Single key', onclick: () => convertToSingleKey(ti) }),
+    ] : []));
+  const grid = el('div', { className: 'tdgrid' }, ...TD_FIELDS.map(([f, name]) => {
+    const val = ti >= 0 ? tdVal(ti, f) : (f === 'tap' ? code : 0);
+    const isOn = activeField === f;
+    const isEmpty = !val;
+    const btn = el('button', {
+      type: 'button',
+      className: 'tdslot' + (isOn ? ' on' : '') + (isEmpty ? ' empty' : ''),
+      title: ti >= 0 ? `Click to assign ${name} for TD(${ti + 1})` : `Click to add ${name} action (creates a Tap Dance slot)`,
+      onclick: () => activateTdSlot(f),
+      oncontextmenu: e => { if (ti >= 0 && val) { e.preventDefault(); clearTdSlot(ti, f); } },
+    },
+      el('small', { textContent: name }),
+      el('strong', { textContent: val ? v.labelOf(val) : (ti >= 0 ? '—' : '+ add') }),
+      ...(ti >= 0 && val ? [el('span', { className: 'x', title: 'Clear ' + name, textContent: '×',
+        onclick: e => { e.stopPropagation(); clearTdSlot(ti, f); } })] : []));
+    return btn;
+  }));
+  bar.replaceChildren(el('div', { className: 'tdbar-head' }, headLeft, headRight), grid);
+}
+
+const activateTdSlot = guard(async field => {
+  if (!dev) return status('Connect the A+ first.', true);
+  const code = data.keymap[layer][sel];
+  let ti = tdIdx(code);
+  if (ti < 0) {
+    ti = tdNextFree();
+    if (ti < 0) return status(`All ${v.TD_COUNT} tap dance slots are in use. Convert an unused TD button back to Single key or clear one in Settings.`, true);
+    if (tdSupports(code)) await writeSetting(`id_ap_td${ti}_tap`, code);
+    const tdCode = 0x5701 + ti;
+    await v.writeKey(dev, layer, sel >> 3, sel & 7, tdCode);
+    data.keymap[layer][sel] = tdCode;
+    buildSettings();
+    status(`Created TD(${ti + 1}) on ${selName(sel)}. Pick a key below for ${TD_FIELDS.find(x => x[0] === field)[1]}.`);
+  } else {
+    status(`Editing TD(${ti + 1}) › ${TD_FIELDS.find(x => x[0] === field)[1]} — click any key below.`);
+  }
+  tdSlot = field;
+  draw();
+});
+
+const clearTdSlot = guard(async (ti, field) => {
+  await writeSetting(`id_ap_td${ti}_${field}`, 0);
+  buildSettings();
+  status(`Cleared TD(${ti + 1}) › ${TD_FIELDS.find(x => x[0] === field)[1]}`);
+  draw();
+});
+
+const convertToSingleKey = guard(async ti => {
+  const tapCode = tdVal(ti, 'tap');
+  await v.writeKey(dev, layer, sel >> 3, sel & 7, tapCode);
+  data.keymap[layer][sel] = tapCode;
+  if (tdRefs(ti) === 0) {
+    for (const [f] of TD_FIELDS) if (tdVal(ti, f)) await writeSetting(`id_ap_td${ti}_${f}`, 0);
+  }
+  tdSlot = null;
+  buildSettings();
+  status(`Converted ${selName(sel)} back to ${tapCode ? v.labelOf(tapCode) : 'None'}`);
+  draw();
+});
+
+// ---- Physical-button Combos tab & left-card active list ----
+function drawLayerCombos() {
+  const box = $('#layercombos');
+  if (!data?.custom || !def?.menus) return box.replaceChildren();
+  const active = Array.from({ length: v.COMBO_COUNT }, (_, i) => i)
+    .filter(i => comboValid(i) && (comboLayer(i) === v.COMBO_GLOBAL || comboLayer(i) === layer));
+  if (!active.length) return box.replaceChildren();
+  box.replaceChildren(
+    el('h3', { textContent: `Combos on layer ${layer}` }),
+    ...active.map(i => {
+      const cols = comboCols(comboMask(i)), l = comboLayer(i);
+      const btns = cols.map(c => v.BUTTONS[c]?.label || `B${c}`).join(' + ');
+      const item = el('div', {
+        className: 'lc-item',
+        title: cols.map(c => comboBtnText(c, layer)).join(' + ') + ' → ' + v.labelOf(comboOut(i)),
+        onmouseenter: () => { comboHover = i; draw(); },
+        onmouseleave: () => { if (comboHover === i) { comboHover = null; draw(); } },
+        onclick: () => { page = 'Combos'; comboEdit = i; comboHover = null; draw(); },
+      },
+        el('span', {}, el('b', { textContent: btns }), ` → ${v.labelOf(comboOut(i))}`),
+        el('span', { className: 'scope-tag' + (l === v.COMBO_GLOBAL ? ' global' : ''), textContent: l === v.COMBO_GLOBAL ? 'Global' : `L${l}` }));
+      return item;
+    }));
+}
+
+function drawCombos() {
+  const box = $('#combobox');
+  if (!data?.custom || !def?.menus) return box.replaceChildren(el('p', { className: 'muted', textContent: 'Connect an A+ with the custom firmware.' }));
+  const used = comboUsedCount(), term = vals.get('id_ap_combo_term') || 50;
+  const shown = Array.from({ length: v.COMBO_COUNT }, (_, i) => i).filter(i => comboUsed(i) || i === comboEdit);
+  const banner = comboEdit != null
+    ? el('div', { className: 'combo-banner' },
+        el('span', {}, el('b', { textContent: `Editing Combo ${comboEdit + 1}: ` }), 'Click physical buttons on the trackball diagram to toggle them in this chord.'),
+        el('button', { textContent: 'Done', onclick: () => { comboEdit = null; draw(); } }))
+    : '';
+  const top = el('div', { className: 'row' },
+    el('button', { className: 'primary', textContent: '+ New combo', disabled: used >= v.COMBO_COUNT && comboEdit == null, onclick: newCombo }),
+    el('span', { className: 'badge', textContent: `${used} / ${v.COMBO_COUNT} combos` }),
+    el('label', { className: 'small muted', style: 'margin-left:auto' }, 'Timing ',
+      el('input', { type: 'range', min: 10, max: 500, step: 5, value: term, style: 'width:7em;vertical-align:middle',
+        oninput: e => { e.target.nextSibling.textContent = e.target.value + ' ms'; },
+        onchange: guard(async e => { const ms = +e.target.value; await writeSetting('id_ap_combo_term', ms); buildSettings(); status(`Saved combo timing = ${ms} ms`); }) }),
+      el('span', { className: 'mono', style: 'margin-left:4px', textContent: `${term} ms` })));
+  const cards = shown.length ? shown.map(i => {
+    const mask = comboMask(i), cols = comboCols(mask), cl = comboLayer(i), out = comboOut(i);
+    const refLayer = cl === v.COMBO_GLOBAL ? layer : cl;
+    const isEd = comboEdit === i;
+    const scopeSel = el('select', {
+      ariaLabel: `Combo ${i + 1} scope`,
+      onchange: guard(async e => {
+        const nl = +e.target.value;
+        await writeSetting(`id_ap_combo${i}_layer`, nl);
+        buildSettings(); draw();
+        status(`Combo ${i + 1} scope = ${comboScopeLabel(nl)}`);
+      }),
+    },
+      el('option', { value: v.COMBO_GLOBAL, textContent: 'Global (all layers)', selected: cl === v.COMBO_GLOBAL }),
+      ...layerNames().map((n, li) => el('option', { value: li, textContent: `Layer ${li} (${n})`, selected: cl === li })));
+    const pills = cols.length
+      ? cols.map(c => el('span', { className: 'cpill' },
+          el('b', { textContent: v.BUTTONS[c]?.label || `B${c}` }),
+          el('small', { textContent: data?.keymap?.[refLayer]?.[c] != null ? v.labelOf(data.keymap[refLayer][c]) : '' })))
+      : [el('span', { className: 'muted small', textContent: 'Click 2+ buttons on the trackball' })];
+    const outItem = findItem(`id_ap_combo${i}_out`);
+    return el('div', {
+      className: 'combo-card' + (isEd ? ' editing' : ''),
+      onmouseenter: () => { if (comboEdit == null) { comboHover = i; draw(); } },
+      onmouseleave: () => { if (comboHover === i) { comboHover = null; draw(); } },
+    },
+      el('div', { className: 'row' },
+        el('div', { className: 'combo-keys' },
+          el('strong', { className: 'small muted', textContent: `#${i + 1}` }),
+          ...pills,
+          cols.length === 1 ? el('span', { className: 'err small', textContent: '(pick 1 more button)' }) : ''),
+        el('div', { className: 'row', style: 'gap:6px' },
+          el('button', { className: isEd ? 'primary small' : 'small', textContent: isEd ? 'Picking buttons…' : 'Pick buttons',
+            onclick: () => { comboEdit = isEd ? null : i; comboHover = null; draw(); } }),
+          el('button', { className: 'danger small', title: 'Delete combo', textContent: '×', onclick: () => deleteCombo(i) }))),
+      el('div', { className: 'row' },
+        el('label', { className: 'small muted' }, 'Scope ', scopeSel),
+        el('span', { className: 'kfield' },
+          el('span', { className: 'small muted', textContent: 'Sends' }),
+          el('button', {
+            className: 'keyslot' + (out ? '' : ' empty'),
+            textContent: out ? v.labelOf(out) : 'Pick key…',
+            onclick: () => startPick(outItem, `Combo ${i + 1} › Sends`, 'Combos'),
+            oncontextmenu: e => { e.preventDefault(); if (out) guard(async () => { await writeSetting(`id_ap_combo${i}_out`, 0); buildSettings(); draw(); })(); },
+          }))));
+  }) : [el('p', { className: 'muted small', textContent: 'No physical-button combos yet. Click "+ New combo", then click 2 or more buttons on the trackball diagram. Combos follow the physical slots automatically when you remap keys.' })];
+  box.replaceChildren(banner, top, ...cards);
+}
+
+const newCombo = guard(async () => {
+  if (!dev) return status('Connect the A+ first.', true);
+  const ni = comboNextFree();
+  if (ni < 0) return status(`All ${v.COMBO_COUNT} combo slots are in use.`, true);
+  await writeSetting(`id_ap_combo${ni}_layer`, layer);
+  comboEdit = ni; comboHover = null;
+  buildSettings(); draw();
+  status(`Combo ${ni + 1} ready — click 2+ physical buttons on the trackball.`);
+});
+
+const toggleComboBtn = guard(async (i, col) => {
+  if (!dev) return status('Connect the A+ first.', true);
+  const next = comboMask(i) ^ (1 << col);
+  await writeSetting(`id_ap_combo${i}_mask`, next);
+  buildSettings(); draw();
+  const cols = comboCols(next);
+  status(`Combo ${i + 1} buttons: ${cols.length ? cols.map(c => v.BUTTONS[c].label).join(' + ') : '(none)'}`);
+});
+
+const deleteCombo = guard(async i => {
+  if (!dev) return status('Connect the A+ first.', true);
+  await writeSetting(`id_ap_combo${i}_mask`, 0);
+  await writeSetting(`id_ap_combo${i}_out`, 0);
+  await writeSetting(`id_ap_combo${i}_layer`, v.COMBO_GLOBAL);
+  if (comboEdit === i) comboEdit = null;
+  if (comboHover === i) comboHover = null;
+  buildSettings(); draw();
+  status(`Deleted Combo ${i + 1}`);
+});
+
 // ---- Actions ----
 const openSecs = new Set(); // Settings sections the user opened, kept across redraws
-let slot = null; // a Settings key field waiting for a pick from the palette
+let slot = null; // a Settings/Combo key field waiting for a pick from the palette
 const assign = guard(async code => {
   if (!dev) return status('Connect the A+ first.', true);
   if (slot) {
-    const { it, label } = slot; slot = null;
+    const { it, label, backPage } = slot; slot = null;
     await v.writeItem(dev, it, code); vals.set(it.content[0], code);
-    page = 'Settings'; buildSettings(); draw();
+    page = backPage || 'Settings'; buildSettings(); draw();
     return status(`Saved: ${label} = ${v.labelOf(code)}`);
+  }
+  const curCode = data.keymap[layer][sel], ti = data?.custom && def?.menus && sel < 8 ? tdIdx(curCode) : -1;
+  if (ti >= 0) {
+    const field = tdSlot || 'tap';
+    if (!tdSupports(code)) return status(`Tap dance slots take normal, mouse, media, modded keys, MO(), TG() or TO() — "${v.labelOf(code)}" is not supported inside TD.`, true);
+    await writeSetting(`id_ap_td${ti}_${field}`, code);
+    buildSettings(); draw();
+    return status(`Saved: TD(${ti + 1}) › ${TD_FIELDS.find(x => x[0] === field)[1]} = ${v.labelOf(code)}`);
   }
   await v.writeKey(dev, layer, sel >> 3, sel & 7, code);
   data.keymap[layer][sel] = code;
@@ -554,9 +868,9 @@ $('#boot').onclick = guard(async () => {
   if (confirm('Put the A+ in bootloader mode? It stops working as a mouse until you unplug and replug it.')) await bootloader();
 });
 
-// Settings key field: pick from Keys, Layers or Any. Esc, Cancel, a trackball button or another page ends it.
-function startPick(it, label) { slot = { it, label }; page = 'Keys'; draw(); status(`Pick a key for ${label}. Esc cancels.`); }
-function cancelPick() { if (!slot) return; slot = null; page = 'Settings'; draw(); status('Cancelled.'); }
+// Settings/Combo key field: pick from Keys, Layers or Any. Esc, Cancel, a trackball button or another page ends it.
+function startPick(it, label, backPage = 'Settings') { slot = { it, label, backPage }; page = 'Keys'; draw(); status(`Pick a key for ${label}. Esc cancels.`); }
+function cancelPick() { if (!slot) return; const back = slot.backPage || 'Settings'; slot = null; page = back; draw(); status('Cancelled.'); }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && slot) cancelPick(); });
 $('#pickercancel').onclick = cancelPick;
 // QMK hue/sat (0-255) <-> colour input, at full brightness
@@ -609,11 +923,11 @@ function tdSummary(sec) {
   return [`Tap dance ${n} · TD(${n})`, set.join(', ') || '(unused)'];
 }
 function comboSummary(sec) {
-  const n = sec.label.match(/\d+/)?.[0];
-  const keys = sec.content.filter(it => /_k\d$/.test(it.content[0]) && kc(it.content[0])).map(it => v.labelOf(kc(it.content[0])));
-  const out = kc(sec.content.find(it => /_out$/.test(it.content[0]))?.content[0]);
-  if (!keys.length && !out) return [`Combo ${n}`, '(unused)'];
-  return [`Combo ${n}`, `${keys.join(' + ') || '?'} → ${out ? v.labelOf(out) : '?'}${keys.length < 2 || !out ? '  (needs 2+ keys and Sends)' : ''}`];
+  const n = +sec.label.match(/\d+/)?.[0] - 1;
+  const cols = comboCols(comboMask(n)), out = comboOut(n), cl = comboLayer(n);
+  if (!cols.length && !out) return [`Combo ${n + 1}`, '(unused)'];
+  const btns = cols.map(c => v.BUTTONS[c]?.label || `B${c}`).join(' + ') || '?';
+  return [`Combo ${n + 1} · ${comboScopeLabel(cl)}`, `${btns} → ${out ? v.labelOf(out) : '?'}${cols.length < 2 || !out ? '  (needs 2+ buttons and Sends)' : ''}`];
 }
 const COLLAPSE_SECS = new Set(['Sniper DPIs', 'Pointer Acceleration', 'Dragscroll on Lock', 'Other Activation', 'DragAction A', 'DragAction B', 'Gestures', 'Task Switch', 'Turbo Clicker', 'Experience Options']);
 // Sliders have no "off" value, so only toggles and key slots are counted.
@@ -672,8 +986,8 @@ function buildSettings() {
     .filter(x => x.tab === stab && x.items.length);
   if (stab === 'Pointer & Drag') secs.sort((a, b) => isDrag(a.m.label, a.sec.label) - isDrag(b.m.label, b.sec.label)); // pointer first, then every drag scroll section
   const hints = {
-    'Tap Dance': 'Put TD(1)…TD(8) on a button (Keys › Ploopy). Fields take normal, mouse or media keys, MO() and TG().',
-    'Combos': 'QMK combos match keycodes, not buttons: press buttons whose keys are Key 1…Key 4 together. A combo needs 2+ keys and Sends.',
+    'Tap Dance': 'You can edit Tap Dances directly on any button from the Keys tab, or review all 16 slots here. Fields take normal, mouse, media, modded keys, MO(), TG() and TO().',
+    'Combos': 'Use the Combos tab to pick physical buttons directly on the trackball diagram (global or per-layer). All 16 slots are also listed here.',
   };
   const showif = (m, sec) => [m.showIf, sec.showIf].filter(Boolean).map(e => `(${e})`).join(' && ');
   box.classList.toggle('cols', ['A+', 'Pointer & Drag', 'Advanced'].includes(stab));

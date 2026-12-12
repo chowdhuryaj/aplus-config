@@ -110,19 +110,21 @@ menus.insert(0, {'label': 'A+', 'content': [
 def k(label, name, vid, *extra):
     return {'label': label, 'type': 'keycode', 'content': [name, 0, vid, *extra]}
 
-td = [{'label': f'Tap dance {i + 1}  (key TD({i + 1}); normal, mouse or media keys, MO, TG)', 'content': [
+td = [{'label': f'Tap dance {i + 1}  (key TD({i + 1}); normal, mouse or media keys, MO, TG, TO)', 'content': [
     k('Tap', f'id_ap_td{i}_tap', 140, i, 0),
     k('Hold', f'id_ap_td{i}_hold', 140, i, 1),
     k('Double tap', f'id_ap_td{i}_dtap', 140, i, 2),
     k('Tap, then hold', f'id_ap_td{i}_taphold', 140, i, 3),
     {'label': 'Tapping term (ms)', 'type': 'range', 'options': [100, 1000], 'content': [f'id_ap_td{i}_term', 0, 140, i, 4]},
-]} for i in range(8)]
+]} for i in range(16)]
+combo_layers = [['Global (all layers)', 255], *[[f'Layer {l}', l] for l in range(8)]]
 combos = [{'label': 'Combo timing', 'content': [
     {'label': 'Keys must be pressed within (ms)', 'type': 'range', 'options': [10, 500], 'content': ['id_ap_combo_term', 0, 142]}]}]
-combos += [{'label': f'Combo {i + 1}: press these buttons together', 'content': [
-    *[k(f'Key {j + 1}', f'id_ap_combo{i}_k{j}', 141, i, j) for j in range(4)],
-    k('Sends', f'id_ap_combo{i}_out', 141, i, 4),
-]} for i in range(8)]
+combos += [{'label': f'Combo {i + 1}', 'content': [
+    {'label': 'Physical buttons (bitmask)', 'type': 'range', 'options': [0, 255], 'content': [f'id_ap_combo{i}_mask', 0, 141, i, 0]},
+    {'label': 'Scope', 'type': 'dropdown', 'options': combo_layers, 'content': [f'id_ap_combo{i}_layer', 0, 141, i, 1]},
+    k('Sends', f'id_ap_combo{i}_out', 141, i, 2),
+]} for i in range(16)]
 colour_names = ['Layer 0', 'Layer 1', 'Layer 2', 'Layer 3', 'Layer 4', 'Layer 5', 'Layer 6', 'Layer 7', 'Flick held', 'Confirm blink']
 lights = [{'label': 'Colours', 'content': [
     {'label': n, 'type': 'color', 'content': [f'id_ap_col{i}', 0, 143, i]} for i, n in enumerate(colour_names)]}]

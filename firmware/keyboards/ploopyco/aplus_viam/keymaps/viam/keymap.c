@@ -186,7 +186,7 @@ enum {
     id_ap_wiggle_layer,  // 137
     id_ap_gesture_test,  // 138, read-only: last flick for the page's tester
 };
-#define APLUS_FW_VERSION 4
+#define APLUS_FW_VERSION 5
 #define APLUS_CFG_REV 3
 #define WIGGLE_LAYER_FALLBACK_S 15 // wiggle layer returns after this when layer_timeout is 0
 

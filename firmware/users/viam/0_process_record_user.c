@@ -1,4 +1,8 @@
 #include QMK_KEYBOARD_H
+bool ap_combo_pre_process(keyrecord_t *record);
+bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
+    return ap_combo_pre_process(record);
+}
 bool process_record_aplus(uint16_t keycode, keyrecord_t *record);
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     #if defined(BETTER_DRAGSCROLL)

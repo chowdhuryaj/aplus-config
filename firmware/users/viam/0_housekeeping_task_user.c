@@ -2,12 +2,12 @@
 
 #if defined(PLOOPY_MSGESTURE_ENABLE) && !defined(MSGESTURE_MODE_DE)
     #include "mouse_gesture.h"
-#endif //
+#endif
 
-#if defined(PLOOPY_MSGESTURE_ENABLE) && !defined(MSGESTURE_MODE_DE)
-    void housekeeping_task_user (void) {
-        #if defined(PLOOPY_MSGESTURE_ENABLE) && !defined(MSGESTURE_MODE_DE)
-            housekeeping_task_msgesture();
-        #endif //
-    }
-#endif //
+void ap_combo_task(void);
+void housekeeping_task_user(void) {
+    ap_combo_task();
+    #if defined(PLOOPY_MSGESTURE_ENABLE) && !defined(MSGESTURE_MODE_DE)
+        housekeeping_task_msgesture();
+    #endif
+}
