@@ -43,21 +43,23 @@ await assert.rejects(v.check(dev, [0x14, 0, 0, 0]));
 assert.equal(d.custom, false);
 assert.equal(d.keymap[0].length, 8);
 
-// custom firmware: detection, 3 rows, round trip, key names switch with firmware
+// custom firmware: detection, 4 rows (v6), round trip, key names switch with firmware
 const cdev = new v.FakeAPlus({ custom: true });
 assert.equal(await v.detectCustom(cdev), 120);
 assert.equal(await v.detectCustom(dev), 0);
 let c = await v.readDevice(cdev);
 assert.equal(c.custom, true);
-assert.equal(c.keymap[0].length, 24);
+assert.equal(c.keymap[0].length, 32);
 assert.equal(c.keymap[0][8 + 1], 0x7E41);
 assert.equal(c.keymap[0][16], 0xD9);
 assert.equal(c.keymap[0][3], 0x5700);
 await v.writeKey(cdev, 1, 2, 3, 0x0106);
 await v.writeKey(cdev, 1, 0, 3, 0x0107);
-c = await v.readDevice(cdev, 3);
+await v.writeKey(cdev, 1, 3, 0, 0x004F);
+c = await v.readDevice(cdev, 4);
 assert.equal(c.keymap[1][19], 0x0106);
 assert.equal(c.keymap[1][3], 0x0107);
+assert.equal(c.keymap[1][24], 0x004F);
 assert.equal((await v.readDevice(cdev, 1)).keymap[0].length, 8);
 v.useFirmware(true, [{ name: 'DPI Config', title: 'DPI Config', shortName: 'DPI' }]);
 assert.equal(v.nameOf(0x7E00), 'DPI Config');
@@ -65,7 +67,8 @@ assert.equal(v.labelOf(0x7E00), 'DPI');
 assert.equal(v.nameOf(0x7E41), 'OS_PASTE');
 assert.equal(v.parseKeycode('OS_COPY'), 0x7E40);
 assert.equal(v.labelOf(0x5700), 'Drag scroll');
-assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 11 + 16);
+assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 1 + 16); // DPI Config, TD(0), TD(1..16)
+assert.equal(v.KEYS.filter(k => k.group === 'OS').length, 30); // no OS_DESK_* in these mock defs
 // OS-aware zoom: QK_USER_7..9 (keymap.c user_keycodes)
 assert.deepEqual(['OS_ZOOM_IN', 'OS_ZOOM_OUT', 'OS_ZOOM_RST'].map(v.parseKeycode), [0x7E47, 0x7E48, 0x7E49]);
 assert.equal(v.labelOf(0x7E49), 'Zoom reset');
@@ -86,7 +89,7 @@ for (const name of Object.keys(v.FLICK_PRESETS)) assert.equal(v.flickPreset(name
   const f = new v.FakeAPlus({ custom: true }), media = v.flickPreset('Media'), arrows = v.flickPreset('4-way arrows');
   for (let col = 0; col < 8; col++) await v.writeKey(f, 3, 1, col, media[col]);
   for (let col = 0; col < 8; col++) await v.writeKey(f, 4, 1, col, arrows[col]);
-  const k = await v.readDevice(f, 3);
+  const k = await v.readDevice(f);
   assert.deepEqual(k.keymap[3].slice(8, 16), media);
   assert.deepEqual(k.keymap[4].slice(8, 16), arrows);
   assert.deepEqual(k.keymap[3].slice(0, 8), Array(8).fill(1));
@@ -157,7 +160,7 @@ assert.equal(v.bytesToMacro(v.macroToBytes('{{a}}{KC_B}')), '{{a}}{KC_B}');
 assert.equal(v.bytesToMacro(v.macroToBytes('}}')), '}}');
 
 // o1: bulk keymap (0x12/0x13) matches per-key reads and round trips, stock and custom
-for (const [fake, rows] of [[new v.FakeAPlus(), 1], [new v.FakeAPlus({ custom: true }), 3]]) {
+for (const [fake, rows] of [[new v.FakeAPlus(), 1], [new v.FakeAPlus({ custom: true }), 4]]) {
   const km = await v.readKeymap(fake, 8, rows);
   assert.equal(km.length, 8);
   assert.equal(km[0].length, rows * 8);
@@ -169,7 +172,8 @@ for (const [fake, rows] of [[new v.FakeAPlus(), 1], [new v.FakeAPlus({ custom: t
   assert.equal((await v.check(fake, [0x04, 7, 0, 0]))[5], 0xCD);
   assert.equal((await v.readDevice(fake)).keymap[2][rows * 8 - 1], 0x1234);
 }
-assert.equal(new v.FakeAPlus({ custom: true }).keymap[1].every(c => c === 1), true); // custom layer 1: transparent
+assert.equal(new v.FakeAPlus({ custom: true }).keymap[1].slice(0, 24).every(c => c === 1), true); // custom layer 1: rows 0-2 transparent
+assert.equal(new v.FakeAPlus({ custom: true }).keymap[1].slice(24).every(c => c === 0), true); // row 3: KC_NO by default (cursor active)
 
 // m2: replies must echo the command id (or 0xFF); stale ones are dropped
 const hid = { sent: [], sendReport: async (_, b) => { hid.sent.push(b[0]); }, oninputreport: null };
@@ -288,7 +292,7 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   const labels = new Set(def.menus.flatMap(m => m.content).map(sec => sec.label));
   assert.ok(collapse.length > 0);
   for (const name of collapse) assert.ok(labels.has(name), `COLLAPSE_SECS: no section "${name}"`);
-  assert.equal(await v.readItem(f, v.menuItems(def.menus).find(it => it.content[0] === 'id_ap_version')), 5);
+  assert.equal(await v.readItem(f, v.menuItems(def.menus).find(it => it.content[0] === 'id_ap_version')), 9);
   // v4 settings: ids 133-135, shown only on A+ firmware v4, seeded with the firmware defaults
   const item = id => v.menuItems(def.menus).find(it => it.content[0] === id);
   for (const [id, vid, dflt] of [['id_ap_ds_timeout', 133, 30], ['id_ap_flick_window', 134, 15], ['id_ap_flick_ways', 135, 0]]) {
@@ -303,22 +307,18 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   assert.equal(await v.readItem(f, item('id_dragscroll_enable_end_on_keypress')), 1);
   await v.writeItem(f, item('id_ap_ds_timeout'), 0);
   assert.equal(await v.readItem(f, item('id_ap_ds_timeout')), 0);
-  // wiggle actions: plodah's (no jiggler) plus A+ arm flick 4, sniper 5, DPI cycle 6 (mouse_gesture.h)
-  for (const id of ['id_gesture_action_h', 'id_gesture_action_v'])
-    assert.deepEqual(item(id).options.map(o => o[1]), [0, 1, 4, 5, 6, 7], id);
-  // layers: idle exit 136 (default off), wiggle layer 137 (1-7, default 1)
+  // layers: idle exit 136 (default off)
   assert.equal(item('id_ap_layer_timeout').content[2], 136);
   assert.equal(item('id_ap_layer_timeout').showIf, '{id_ap_version} >= 4');
   assert.equal(await v.readItem(f, item('id_ap_layer_timeout')), 0);
-  assert.equal(item('id_ap_wiggle_layer').content[2], 137);
-  assert.deepEqual(item('id_ap_wiggle_layer').options.map(o => o[1]), [1, 2, 3, 4, 5, 6, 7]);
-  assert.equal(await v.readItem(f, item('id_ap_wiggle_layer')), 1);
   // gesture tester (138): read-only, never saved in backups; no stroke until one is recorded
-  assert.deepEqual(await v.readGesture(f), { seq: 0, dir: 255, dist: 0, armed: false, fourWay: false });
+  assert.deepEqual(await v.readGesture(f), { seq: 0, dir: 255, dist: 0, armed: false, fourWay: false, primary: false });
   f.flick(2, 300, true, true);
-  assert.deepEqual(await v.readGesture(f), { seq: 1, dir: 2, dist: 300, armed: true, fourWay: true });
+  assert.deepEqual(await v.readGesture(f), { seq: 1, dir: 2, dist: 300, armed: true, fourWay: true, primary: false });
+  f.flick(0, 120, false, false, true);
+  assert.deepEqual(await v.readGesture(f), { seq: 2, dir: 0, dist: 120, armed: false, fourWay: false, primary: true });
   f.flick(255, 12);
-  assert.deepEqual(await v.readGesture(f), { seq: 2, dir: 255, dist: 12, armed: false, fourWay: false });
+  assert.deepEqual(await v.readGesture(f), { seq: 3, dir: 255, dist: 12, armed: false, fourWay: false, primary: false });
   assert.ok(!v.menuItems(def.menus).some(it => it.content[2] === 138));
 }
 
@@ -331,8 +331,10 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   await v.writeItem(src, item('id_ap_ds_timeout'), 45);
   await v.writeItem(src, item('id_ap_flick_ways'), 1);
   await v.writeItem(src, item('id_ap_layer_timeout'), 20);
-  await v.writeItem(src, item('id_ap_wiggle_layer'), 3);
-  await v.writeItem(src, item('id_gesture_action_v'), 7);
+  const v7set = { id_ap_led_flags: 0x15, id_ap_combo_mirror: 0, id_ap_tapping_term: 1000, id_ap_quick_tap_term: 300,
+    id_ap_taphold_flags: 5, id_ap_col15: 0x1122, id_ap_ko7_trigger: 0x2A, id_ap_ko7_replacement: 0x4C, id_ap_ko7_mods: 2,
+    id_ap_ko7_layer: 3, id_ap_mbo7_hold: 5, id_ap_mbo7_triggers: 0b11, id_ap_mbo7_layer: 1, id_ap_mbo7_out: 0x0106 };
+  for (const [id, n] of Object.entries(v7set)) await v.writeItem(src, item(id), n);
   await v.writeItem(src, item('id_ap_td15_hold'), 0x0106);
   await v.writeItem(src, item('id_ap_combo15_mask'), 0b00100001);
   await v.writeItem(src, item('id_ap_combo15_layer'), 2);
@@ -350,7 +352,13 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   const dst = new v.FakeAPlus({ custom: true }), dvals = await readAll(dst);
   const plan = v.settingsPlan(def.menus, file.settings, dvals);
   assert.equal(plan.skipped, 0);
-  assert.equal(plan.length, 10); // only the changed ones are written
+  assert.equal(plan.length, 8 + Object.keys(v7set).length); // only the changed ones are written
+  for (const [id, n] of Object.entries(v7set)) assert.equal(file.settings[id], n, id);
+  // a v6 backup still loads: retired wiggle and drag-action ids are skipped and counted
+  const old = v.settingsPlan(def.menus, { ...file.settings, id_gesture_action_v: 7, id_gesture_count: 2, id_ap_wiggle_layer: 3,
+    id_dragscroll_dragact_a_up: 4 }, dvals);
+  assert.equal(old.skipped, 4);
+  assert.equal(old.length, plan.length);
   for (const [it, n] of plan) await v.writeItem(dst, it, n);
   const rp = v.restorePlan(file, 3, 8);
   for (const [l, r, c, code] of rp) await v.writeKey(dst, l, r, c, code);
@@ -369,9 +377,71 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
 
 // FakeAPlus custom control layer matches keymap.c _CONTROL (matrix order BL, TLL, TL, TR, TRR, BR, knob L, knob R)
 assert.deepEqual(new v.FakeAPlus({ custom: true }).keymap[2],
-  [0x7E1C, 0x7E00, 0x7E1D, 0x7E08, 0xAE, 0x7E03, 0x5262, 0x5262, ...Array(8).fill(1), 0xAA, 0xA9, 0xAA, 0xA9, 0, 0, 0, 0]);
+  [0x7E1C, 0x7E00, 0x7E1D, 0x7E08, 0xAE, 0x5700, 0x5262, 0x5262, ...Array(8).fill(1), 0xAA, 0xA9, 0xAA, 0xA9, ...Array(12).fill(0)]);
 v.useFirmware(true, JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./firmware/aplus-viam.json', import.meta.url))).customKeycodes);
-assert.deepEqual(new v.FakeAPlus({ custom: true }).keymap[2].slice(0, 6).map(v.nameOf), ['AP_HAND', 'DPI Config', 'AP_LED', 'Sniper A Tg', 'KC_MPLY', 'Better DragSc Toggle']);
+assert.deepEqual(new v.FakeAPlus({ custom: true }).keymap[2].slice(0, 6).map(v.nameOf), ['AP_HAND', 'DPI Config', 'AP_LED', 'Sniper A Tg', 'KC_MPLY', 'TD(0)']);
+assert.equal(v.KEYS.filter(k => k.group === 'OS').length, 2 + 30); // OS_DESK_NEXT/PREV plus OS_*
+assert.ok(v.KEYS.filter(k => k.group === 'Ploopy').every(k => !k.name.startsWith('OS_')));
+
+// OS-aware tab, word and line keys: same order as keymap.c user_keycodes, from 0x7E4A
+{
+  const added = [['TAB_NEW', 'New tab'], ['TAB_NEXT', 'Next tab'], ['TAB_PREV', 'Prev tab'], ['TAB_CLOSE', 'Close tab'],
+    ['WIN_CLOSE', 'Close window'], ['SEL_ALL', 'Select all'], ['DEL_WORD', 'Del word'], ['BSPC_WORD', 'Bspc word'],
+    ['SEL_WORD', 'Select word'], ['WORD_LEFT', 'Word ←'], ['WORD_RIGHT', 'Word →'], ['SEL_WORD_L', 'Sel word ←'],
+    ['SEL_WORD_R', 'Sel word →'], ['DEL_LINE', 'Del line →'], ['BSPC_LINE', 'Bspc line ←'], ['SEL_LINE', 'Select line'],
+    ['LINE_START', 'Line start'], ['LINE_END', 'Line end'], ['SEL_LINE_L', 'Sel line ←'], ['SEL_LINE_R', 'Sel line →']];
+  assert.equal(added.length, 20);
+  added.forEach(([n, label], i) => {
+    const code = 0x7E4A + i, name = 'OS_' + n;
+    assert.equal(v.parseKeycode(name), code, name);
+    assert.equal(v.nameOf(code), name);
+    assert.equal(v.labelOf(code), label, name);
+    assert.equal(v.isOsKeycode(code), true, name);
+  });
+  // the enum in keymap.c is the source of truth for names and order
+  const keymapC = await (await import('node:fs/promises')).readFile(new URL('./firmware/keyboards/ploopyco/aplus_viam/keymaps/viam/keymap.c', import.meta.url), 'utf8');
+  const names = keymapC.match(/OS_COPY = QK_USER_0,[\s\S]*?OS_SEL_LINE_R,/)[0].replace(' = QK_USER_0', '').match(/OS_\w+/g);
+  assert.equal(names.length, v.OS_USER_LAST - v.OS_USER_FIRST + 1);
+  names.forEach((n, i) => assert.equal(v.parseKeycode(n), v.OS_USER_FIRST + i, n));
+  for (const code of [0x7E1D, 0x7E3F, 0x7E5E, 4]) assert.equal(v.isOsKeycode(code), false, String(code));
+}
+// OS-aware keys work in tap dances and as key override replacements (app switching only in tap dances)
+for (const code of [0x7E1E, 0x7E40, 0x7E4A, 0x7E5D]) assert.equal(v.tdSupports(code), true, String(code));
+for (const k of v.KEYS.filter(k => k.group === 'Ploopy' || k.group === 'Special'))
+  assert.equal(v.tdSupports(k.code), k.code > 1 && v.tdIndex(k.code) < 0, k.name);
+for (const code of [0x4104, 0x2204, 0x5021, 0x5242, 0x5282, 0x52A2, 0x52C2, 0x52E2, 0x56F0, 0x5700, 0x7700, 0x770F, 0x7E07, 0x7C01]) {
+  assert.ok(v.tdSupports(code), String(code));
+  assert.equal(v.tdSupports(code, 7), false, String(code));
+}
+for (const code of [4, 0x4C, 0x0106, 0xD1, 0xD9, 0x7E1E, 0x7E40, 0x7E51, 0x7E5D]) assert.equal(v.koReplacementSupports(code), true, String(code));
+for (const code of [0, 1, 0x7E45, 0x7E46, 0x5701, 0x5222]) assert.equal(v.koReplacementSupports(code), false, String(code));
+assert.ok(v.KO_PRESETS.length);
+for (const p of v.KO_PRESETS) {
+  assert.ok(p.mods > 0 && p.mods <= 0x0F, p.name);
+  assert.ok(p.trigger > 1 && p.trigger < 0x2000, p.name);
+  assert.ok(v.koReplacementSupports(p.replacement), p.name);
+}
+{ // overrides that use OS-aware keys and tap dances survive a full backup and restore
+  const def = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./firmware/aplus-viam.json', import.meta.url)));
+  const items = v.menuItems(def.menus), item = id => items.find(it => it.content[0] === id);
+  const readAll = async dev => { const m = new Map(); for (const it of items) m.set(it.content[0], await v.readItem(dev, it)); return m; };
+  const want = { id_ap_mbo0_hold: 0, id_ap_mbo0_triggers: 0b100, id_ap_mbo0_out: 0x5703, id_ap_td2_tap: 0x7E4A, id_ap_td2_hold: 0x7E07, id_ap_td2_dtap: 0x770F, id_ap_td2_taphold: 0x7C01,
+    id_ap_ko0_trigger: 0x2A, id_ap_ko0_replacement: 0x7E51, id_ap_ko0_mods: 1 };
+  const src = new v.FakeAPlus({ custom: true }), dst = new v.FakeAPlus({ custom: true });
+  for (const [id, n] of Object.entries(want)) await v.writeItem(src, item(id), n);
+  await v.writeKey(src, 0, 0, 1, 0x7E59);
+  const sd = await v.readDevice(src);
+  const file = JSON.parse(JSON.stringify({ format: v.BACKUP_FORMAT, version: v.BACKUP_VERSION, custom: true,
+    layers: sd.keymap.map(l => l.map(v.nameOf)), settings: v.settingsSnapshot(def.menus, await readAll(src)) }));
+  assert.equal(file.layers[0][1], 'OS_SEL_LINE');
+  for (const [it, n] of v.settingsPlan(def.menus, v.validateBackup(file).settings, await readAll(dst))) await v.writeItem(dst, it, n);
+  const rp = v.restorePlan(file, 4, 8);
+  assert.equal(rp.skipped, 0);
+  for (const [l, r, c, code] of rp) await v.writeKey(dst, l, r, c, code);
+  const got = await readAll(dst);
+  for (const [id, n] of Object.entries(want)) assert.equal(got.get(id), n, id);
+  assert.equal((await v.readDevice(dst)).keymap[0][1], 0x7E59);
+}
 
 // restorePlan: unknown cross-firmware names are skipped and counted, not thrown
 {
@@ -391,5 +461,107 @@ assert.deepEqual(new v.FakeAPlus({ custom: true }).keymap[2].slice(0, 6).map(v.n
   assert.equal(v.restorePlan(stockBackup, 3, 8).skipped, 0);
 }
 v.useFirmware(false);
+
+// FW v7: left-hand mirror
+assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map(v.mirrorCol), [5, 4, 3, 2, 1, 0, 7, 6]);
+assert.equal(v.mirrorMask(0b00000001), 0b00100000);
+assert.equal(v.mirrorMask(0b01000010), 0b10010000);
+for (let n = 0; n < 256; n++) assert.equal(v.mirrorMask(v.mirrorMask(n)), n);
+// the left-hand diagram mirrors button positions exactly
+v.BUTTONS.forEach((b, c) => { const o = v.BUTTONS[v.mirrorCol(c)]; assert.deepEqual([o.x, o.y, o.w, o.h], [4.75 - b.x - b.w, b.y, b.w, b.h], b.label); });
+assert.deepEqual([v.KO_COUNT, v.MBO_COUNT, v.COLOUR_COUNT, v.MBO_UNUSED], [8, 8, 16, 255]);
+
+// FW v7 definition and VIA ids 143-150: wire sizes match keymap.c / aplus_dynamic.c
+{
+  const def = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./firmware/aplus-viam.json', import.meta.url)));
+  const items = v.menuItems(def.menus), ids = new Set(items.map(it => it.content[2]));
+  for (const gone of [11, 12, 13, 137, 61, 62, 63, 64, 65, 66, 67, 68]) assert.ok(!ids.has(gone), `retired id ${gone}`);
+  for (const id of [70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 85, 86, 87, 239, 243, 244, 246]) assert.ok(!ids.has(id));
+  const delay = items.find(it => it.content[0] === 'id_taskswitch_delay');
+  assert.deepEqual(delay.options, [0, 10000]);
+  const demo = new v.FakeAPlus({ custom: true });
+  assert.equal(await v.readItem(demo, delay), 900);
+  for (const ms of [1799, 0, 10000]) {
+    await v.writeItem(demo, delay, ms);
+    assert.equal(await v.readItem(demo, delay), ms);
+  }
+  for (let id = 144; id <= 150; id++) assert.ok(ids.has(id), `id ${id}`);
+  assert.equal(items.filter(it => it.content[2] === 143).length, v.COLOUR_COUNT);
+  assert.equal(items.filter(it => it.content[2] === 149).length, v.KO_COUNT * 4);
+  assert.equal(items.filter(it => it.content[2] === 150).length, v.MBO_COUNT * 4);
+  assert.deepEqual(def.customKeycodes.slice(11, 13).map(k => [k.title, k.shortName]), [['(unused)', '-'], ['(unused)', '-']]);
+  v.useFirmware(true, def.customKeycodes);
+  assert.ok(![0x7E0B, 0x7E0C].some(code => v.KEYS.some(k => k.code === code)), 'retired keys hidden');
+  for (const n of [1, 2, 3, 4, 5, 6, 11, 12, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]) {
+    assert.ok(!v.KEYS.some(k => k.code === 0x7E00 + n));
+    assert.ok(!v.tdSupports(0x7E00 + n));
+  }
+  const legacy = v.restorePlan({custom:true, layers:[['Better DragSc Toggle', 'Task Switch Next', 0x7E06, 0x7E10, 0x7E1A]]}, 4, 8);
+  assert.deepEqual(legacy.map(x => x[3]), [0x5700, 0x7E45, 0x7E46]);
+  assert.equal(legacy.skipped, 2);
+  const migration = v.settingsPlan(def.menus, {id_ap_td0_hold: 0x7E02, id_ap_combo0_out: 0x7E05, id_ap_mbo0_out: 0x7E16}, new Map());
+  assert.deepEqual(migration.map(x => x[1]), [0x5700, 0x7E45]);
+  assert.equal(migration.skipped, 1);
+  assert.equal(v.labelOf(0x7E0D), 'Rotate-'); // later slots keep their numbers
+  v.useFirmware(false);
+  const size = (id, field) => id === 143 ? 2 : id === 146 || id === 147 || (id === 149 && field < 2) || (id === 150 && field === 4) ? 2 : 1;
+  const f = new v.FakeAPlus({ custom: true }), wrote = new Map();
+  let n = 0;
+  for (const it of items.filter(i => i.content[2] >= 143 && i.content[2] <= 150)) {
+    const [name, , id, , field] = it.content;
+    assert.equal(v.valueSize(it), size(id, field), name);
+    const val = size(id, field) === 2 ? 0x0100 + n++ : 1;
+    await v.writeItem(f, it, val);
+    wrote.set(it, val);
+  }
+  for (const [it, val] of wrote) assert.equal(await v.readItem(f, it), val, it.content[0]); // no slot overwrote another
+  const fresh = new v.FakeAPlus({ custom: true }), get = name => v.readItem(fresh, items.find(it => it.content[0] === name));
+  for (const [name, dflt] of [['id_ap_led_flags', 0x3F], ['id_ap_combo_mirror', 1], ['id_ap_tapping_term', 200], ['id_ap_quick_tap_term', 120],
+    ['id_ap_taphold_flags', 0], ['id_ap_ko0_layer', 255], ['id_ap_mbo0_hold', 255], ['id_ap_mbo7_layer', 255], ['id_ap_col15', 255]])
+    assert.equal(await get(name), dflt, name);
+}
+
+// tap dance slot helpers (buttons, combos and mouse-button overrides share the 16 slots)
+assert.equal(v.tdIndex(0x5700), -1);
+for (let i = 0; i < 16; i++) assert.equal(v.tdIndex(0x5701 + i), i);
+for (const code of [0x5711, 0, 4, 0x5262, 0x7E1B]) assert.equal(v.tdIndex(code), -1, String(code));
+for (const code of [4, 0x0106, 0xD1, 0xA9, 0xD9, 0x5222, 0x5262, 0x5201, 0x7E1B]) assert.equal(v.tdSupports(code), true, String(code));
+for (const code of [0, 1, 0x5701, 0x5710, 0x7710, 0x7E04, 0x7E0B, 0x7E0C, 0x7E20, 0xFFFF]) assert.equal(v.tdSupports(code), false, String(code));
+{
+  const km = [[0, 0]], vals = new Map();
+  assert.equal(v.tdUsedCount(km, vals), 0);
+  assert.equal(v.tdNextFree(km, vals), 0);
+  vals.set('id_ap_combo0_out', 0x5701);
+  assert.deepEqual([v.tdRefCount(km, vals, 0), v.tdUsedCount(km, vals), v.tdNextFree(km, vals)], [1, 1, 1]);
+  assert.equal(v.tdHasData(vals, 0), false);
+  assert.equal(v.tdHasData(undefined, 0), false);
+  assert.equal(v.tdRefCount(km, { id_ap_combo0_out: 0x5701 }, 0), 1); // plain object works too
+  km[0][0] = 0x5701;
+  assert.equal(v.tdRefCount(km, vals, 0), 2);
+  km[0][0] = 4;
+  assert.equal(v.tdRefCount(km, vals, 0), 1);
+  vals.set('id_ap_combo0_out', 0);
+  assert.equal(v.tdRefCount(km, vals, 0), 0);
+  vals.set('id_ap_mbo0_out', 0x5702);
+  assert.equal(v.tdRefCount(km, vals, 1), 1);
+  const full = [Array.from({ length: 8 }, (_, i) => 0x5701 + i)];
+  const fvals = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`id_ap_combo${i}_out`, 0x5709 + i]));
+  assert.equal(v.tdUsedCount(full, fvals), 16);
+  assert.equal(v.tdNextFree(full, fvals), -1);
+}
+{ // a combo that sends TD(2) survives a full backup and restore
+  const def = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./firmware/aplus-viam.json', import.meta.url)));
+  const items = v.menuItems(def.menus), item = id => items.find(it => it.content[0] === id);
+  const readAll = async dev => { const m = new Map(); for (const it of items) m.set(it.content[0], await v.readItem(dev, it)); return m; };
+  const want = { id_ap_combo0_mask: 0b11, id_ap_combo0_out: 0x5702, id_ap_td1_tap: 4, id_ap_td1_hold: 0x0106,
+    id_ap_td1_dtap: 0xD1, id_ap_td1_taphold: 0x5222, id_ap_td1_term: 350 };
+  const src = new v.FakeAPlus({ custom: true }), dst = new v.FakeAPlus({ custom: true });
+  for (const [id, n] of Object.entries(want)) await v.writeItem(src, item(id), n);
+  const file = JSON.parse(JSON.stringify({ layers: [['KC_A']], settings: v.settingsSnapshot(def.menus, await readAll(src)) }));
+  const plan = v.settingsPlan(def.menus, v.validateBackup(file).settings, await readAll(dst));
+  for (const [it, n] of plan) await v.writeItem(dst, it, n);
+  const got = await readAll(dst);
+  for (const [id, n] of Object.entries(want)) assert.equal(got.get(id), n, id);
+}
 
 console.log('ok');

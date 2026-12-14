@@ -5,39 +5,16 @@ bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) {
 }
 bool process_record_aplus(uint16_t keycode, keyrecord_t *record);
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
-    #if defined(BETTER_DRAGSCROLL)
-        bool ds_cont = process_record_better_dragscroll(keycode, record);
-    #endif // defined(BETTER_DRAGSCROLL)
-    if (!process_record_aplus(keycode, record)) {
-        return false;
-    }
-
-    #if defined(PLOOPY_MSGESTURE_ENABLE)
-        process_record_msgesture();
-    #endif // defined(PLOOPY_MSGESTURE_ENABLE)
-    #if defined(BETTER_DRAGSCROLL)
-        if (!ds_cont) {
-            return false;
-        }
-    #endif // defined(BETTER_DRAGSCROLL)
+    // The shared Ploopy driver toggles its own scroll mode before this hook.
+    // Ignore retired raw codes even if an older keymap sends one.
+    if (keycode == QK_KB_1) is_drag_scroll = false;
+    if ((keycode >= QK_KB_1 && keycode <= QK_KB_6) || (keycode >= QK_KB_16 && keycode <= QK_KB_26)) return false;
+    if (record->event.pressed && !IS_QK_TAP_DANCE(keycode)) better_dragscroll_end_on_keypress();
+    if (!process_record_aplus(keycode, record)) return false;
     process_record_dpi(keycode, record);
 
     switch (keycode) {
 
-        #if defined(COMMUNITY_MODULE_MOUSE_JIGGLER_ENABLE)
-            case PL_MSJG:
-                // jiggler_toggle();
-                process_record_mouse_jiggler(COMMUNITY_MODULE_MOUSE_JIGGLER_TOGGLE, record);
-                ploopyvia_config.msjiggler_enabled = jiggler_get_state();
-                return false;
-        #endif // defined(COMMUNITY_MODULE_MOUSE_JIGGLER_ENABLE)
-
-        #if defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE)
-            case PL_TSKN:
-            case PL_TSKP:
-                process_record_task_switch ((keycode - (PL_TSKN - COMMUNITY_MODULE_TASK_SWITCH_NEXT)), record);
-                return false;
-        #endif // defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE)
 
         #if defined(COMMUNITY_MODULE_PMW_ROTATION_ENABLE)
             case PMW_CCW:
@@ -47,27 +24,6 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                 pmw_rotation_update_via_keypress();
                 return false;
         #endif // defined(COMMUNITY_MODULE_PMW_ROTATION_ENABLE)
-
-        #if defined(COMMUNITY_MODULE_TURBO_FIRE_ENABLE)
-            case TBO_TG1:
-            case TBO_MO1:
-            case TBO_TG2:
-            case TBO_MO2:
-            case TBO_TG3:
-            case TBO_MO3:
-            case TBO_TG4:
-            case TBO_MO4:
-                process_record_turbo_fire ((keycode - (TBO_TG1 - COMMUNITY_MODULE_TURBO_A_TOGGLE)), record);
-                return false;
-        #endif // defined(COMMUNITY_MODULE_TURBO_FIRE_ENABLE)
-
-        #if defined(COMMUNITY_MODULE_MORSE_CODE_ENABLE)
-            case MOR_MAN:
-            case MOR_DIT:
-            case MOR_DSH:
-                process_record_morse_code ((keycode - (MOR_MAN - COMMUNITY_MODULE_MORSE_CODE_MANUAL)), record);
-                return false;
-        #endif // defined(COMMUNITY_MODULE_MORSE_CODE_ENABLE)
 
     }
     return true;

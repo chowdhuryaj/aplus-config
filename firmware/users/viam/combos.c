@@ -13,8 +13,8 @@
         const uint16_t PROGMEM pl_combo_ms25_lt1[] = {MS_BTN2 , LT(1, MS_BTN5), COMBO_END};
         const uint16_t PROGMEM pl_combo_ms25_lt2[] = {MS_BTN2 , LT(2, MS_BTN5), COMBO_END};
 
-        const uint16_t PROGMEM pl_combo_ms1d[] = {MS_BTN1, BETTER_DRAG_SCROLL_MOMENTARY, COMBO_END};
-        const uint16_t PROGMEM pl_combo_ms2d[] = {MS_BTN2, BETTER_DRAG_SCROLL_MOMENTARY, COMBO_END};
+        const uint16_t PROGMEM pl_combo_ms1d[] = {MS_BTN1, TD(TD_DRAGSCROLL), COMBO_END};
+        const uint16_t PROGMEM pl_combo_ms2d[] = {MS_BTN2, TD(TD_DRAGSCROLL), COMBO_END};
     #endif // defined(PLOOPY_COBMO_EXCESSIVE)
 
     #if defined(COMMUNITY_MODULE_MOUSE_JIGGLER_ENABLE)
@@ -31,13 +31,9 @@
     #endif // defined(COMMUNITY_MODULE_MOUSE_JIGGLER_ENABLE)
 
     combo_t key_combos[] = {
-        #if defined(TAP_DANCE_ENABLE) && defined(BETTER_DRAGSCROLL_TAPDANCE)
-            COMBO(pl_combo_ms12,  TD(TD_DRAGSCROLL)),
-        #else // BETTER_DRAGSCROLL_TAPDANCE
-            COMBO(pl_combo_ms12,  BETTER_DRAG_SCROLL_MOMENTARY),
-        #endif // BETTER_DRAGSCROLL_TAPDANCE
-        COMBO(pl_combo_ms24,  BETTER_DRAG_SCROLL_MOMENTARY),
-        COMBO(pl_combo_ms24_lt1,  BETTER_DRAG_SCROLL_MOMENTARY),
+        COMBO(pl_combo_ms12, TD(TD_DRAGSCROLL)),
+        COMBO(pl_combo_ms24,  TD(TD_DRAGSCROLL)),
+        COMBO(pl_combo_ms24_lt1,  TD(TD_DRAGSCROLL)),
 
         #if defined(PLOOPY_COBMO_EXCESSIVE)
             COMBO(pl_combo_ms15,  C(KC_C)),
@@ -47,8 +43,8 @@
             COMBO(pl_combo_ms25_lt1,  C(KC_V)),
             COMBO(pl_combo_ms25_lt2,  C(KC_V)),
 
-            COMBO(pl_combo_ms1d,  BETTER_DRAG_SCROLL_TOGGLE),
-            COMBO(pl_combo_ms2d,  BETTER_DRAG_SCROLL_TOGGLE),
+            COMBO(pl_combo_ms1d,  TD(TD_DRAGSCROLL)),
+            COMBO(pl_combo_ms2d,  TD(TD_DRAGSCROLL)),
         #endif // defined(PLOOPY_COBMO_EXCESSIVE)
 
 

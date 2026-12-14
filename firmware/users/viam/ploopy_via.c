@@ -35,20 +35,6 @@
         eeconfig_update_kb(keyboard_config.raw);
     }
 
-    #if defined (COMMUNITY_MODULE_TURBO_FIRE_ENABLE)
-    void update_turbo_fire_kc(uint8_t index){
-        set_turbo_fire_keycode(index, ploopyvia_config.turbo_fire_keycodes[index]);
-    }
-
-    void update_turbo_fire_all(void){
-        for (int i = 0; i < get_turbo_fire_keycount(); i++){
-            update_turbo_fire_kc(i);
-        }
-        set_turbo_fire_rate(ploopyvia_config.turbo_fire_rate);
-        set_turbo_fire_duration(ploopyvia_config.turbo_fire_duration);
-    }
-    #endif // defined (COMMUNITY_MODULE_TURBO_FIRE_ENABLE)
-
     #ifdef COMMUNITY_MODULE_PMW_ROTATION_ENABLE
         void pmw_rotation_update_via(void) {
             int8_t pmw_rotation_temp;
@@ -120,15 +106,6 @@
         }
     #endif // defined(COMMUNITY_MODULE_BASIC_POINTING_ACCELERATION_ENABLE)
 
-    #if defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE) && defined(TASK_SWITCH_MENUS_ENABLE)
-    void update_task_switch( void ){
-        taskswitch_set_mod(ploopyvia_config.task_switch_mod);
-        taskswitch_set_rev_mod(ploopyvia_config.task_switch_rev_mod);
-        taskswitch_set_tap(ploopyvia_config.task_switch_tap_key);
-        taskswitch_set_delay(ploopyvia_config.task_switch_delay);
-    }
-    #endif // COMMUNITY_MODULE_TASK_SWITCH_ENABLE && defined(TASK_SWITCH_MENUS_ENABLE)
-
     void keyboard_post_init_user_viamenus(void) {
         ploopyvia_config_load();
         // Did this do anything important? Maybe find another way to check for invalid 0 value
@@ -147,9 +124,6 @@
         #if(defined(COMMUNITY_MODULE_POINTING_DEVICE_ACCEL_ENABLE)||defined(COMMUNITY_MODULE_BASIC_POINTING_ACCELERATION_ENABLE))
             update_pointing_acceleration();
         #endif // COMMUNITY_MODULE_POINTING_DEVICE_ACCEL_ENABLE
-        #if defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE) && defined(TASK_SWITCH_MENUS_ENABLE)
-            update_task_switch();
-        #endif // defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE) && defined(TASK_SWITCH_MENUS_ENABLE)
         #if defined(PLOOPY_MSGESTURE_ENABLE)
             ploopy_msGestureUpdate();
         #endif // defined(PLOOPY_MSGESTURE_ENABLE)
@@ -374,90 +348,6 @@
                     break;
             #endif // defined(COMMUNITY_MODULE_DRAGSCROLL_STRAIGHTEN_ENABLE)
 
-            case id_ploopystuff_dragscroll_dragact_a_up:
-                ploopyvia_config.dragscroll_dragact_a_up = COMBINE_UINT8(value_data[0], value_data[1]);
-                pv_dprintf("daau:%d\n", ploopyvia_config.dragscroll_dragact_a_up);
-                pvv_dprintf("dragscroll_dragact_a_up: %d\n", ploopyvia_config.dragscroll_dragact_a_up);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_a_down:
-                ploopyvia_config.dragscroll_dragact_a_down = COMBINE_UINT8(value_data[0], value_data[1]);
-                pv_dprintf("daad:%d\n", ploopyvia_config.dragscroll_dragact_a_down);
-                pvv_dprintf("dragscroll_dragact_a_down: %d\n", ploopyvia_config.dragscroll_dragact_a_down);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_a_left:
-                ploopyvia_config.dragscroll_dragact_a_left = COMBINE_UINT8(value_data[0], value_data[1]);
-                pv_dprintf("daal:%d\n", ploopyvia_config.dragscroll_dragact_a_left);
-                pvv_dprintf("dragscroll_dragact_a_left: %d\n", ploopyvia_config.dragscroll_dragact_a_left);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_a_right:
-                ploopyvia_config.dragscroll_dragact_a_right = COMBINE_UINT8(value_data[0], value_data[1]);
-                pv_dprintf("daar:%d\n", ploopyvia_config.dragscroll_dragact_a_right);
-                pvv_dprintf("dragscroll_dragact_a_right: %d\n", ploopyvia_config.dragscroll_dragact_a_right);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_b_up:
-                ploopyvia_config.dragscroll_dragact_b_up = COMBINE_UINT8(value_data[0], value_data[1]);
-                pv_dprintf("dabu:%d\n", ploopyvia_config.dragscroll_dragact_b_up);
-                pvv_dprintf("dragscroll_dragact_b_up: %d\n", ploopyvia_config.dragscroll_dragact_b_up);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_b_down:
-                ploopyvia_config.dragscroll_dragact_b_down = COMBINE_UINT8(value_data[0], value_data[1]);
-                pv_dprintf("dabd:%d\n", ploopyvia_config.dragscroll_dragact_b_down);
-                pvv_dprintf("dragscroll_dragact_b_down: %d\n", ploopyvia_config.dragscroll_dragact_b_down);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_b_left:
-                ploopyvia_config.dragscroll_dragact_b_left = COMBINE_UINT8(value_data[0], value_data[1]);
-                pv_dprintf("dabl:%d\n", ploopyvia_config.dragscroll_dragact_b_left);
-                pvv_dprintf("dragscroll_dragact_b_left: %d\n", ploopyvia_config.dragscroll_dragact_b_left);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_b_right:
-                ploopyvia_config.dragscroll_dragact_b_right = COMBINE_UINT8(value_data[0], value_data[1]);
-                pv_dprintf("dabr:%d\n", ploopyvia_config.dragscroll_dragact_b_right);
-                pvv_dprintf("dragscroll_dragact_b_right: %d\n", ploopyvia_config.dragscroll_dragact_b_right);
-                break;
-
-            #if defined(COMMUNITY_MODULE_TURBO_FIRE_ENABLE)
-                case id_ploopystuff_turbo_fire_rate:
-                    if(ploopyvia_config.turbo_fire_rate_range >= 100){
-                        ploopyvia_config.turbo_fire_rate = COMBINE_UINT8(value_data[0], value_data[1]);
-                    }
-                    else{
-                        ploopyvia_config.turbo_fire_rate = value_data[0];
-                    }
-                    set_turbo_fire_rate(ploopyvia_config.turbo_fire_rate);
-                    pv_dprintf("tfr:%d\n", ploopyvia_config.turbo_fire_rate);
-                    pvv_dprintf("turbo_fire_rate: %d\n", ploopyvia_config.turbo_fire_rate);
-                    break;
-
-                case id_ploopystuff_turbo_fire_rate_range:
-                    ploopyvia_config.turbo_fire_rate_range = *value_data;
-                    pv_dprintf("tfrr:%d\n", ploopyvia_config.turbo_fire_rate_range);
-                    pvv_dprintf("turbo_fire_rate_range: %d\n", ploopyvia_config.turbo_fire_rate_range);
-                    break;
-
-                case id_ploopystuff_turbo_fire_duration:
-                    ploopyvia_config.turbo_fire_duration = *value_data;
-                    set_turbo_fire_duration(ploopyvia_config.turbo_fire_duration);
-                    pv_dprintf("tfd:%d\n", ploopyvia_config.turbo_fire_duration);
-                    pvv_dprintf("turbo_fire_duration: %d\n", ploopyvia_config.turbo_fire_duration);
-                    break;
-
-                case id_ploopystuff_turbo_fire_keycode_a ... (id_ploopystuff_turbo_fire_keycode_a + TURBO_FIRE_KEYCOUNT - 1):
-                    uint8_t temp_kcindex = *value_id - id_ploopystuff_turbo_fire_keycode_a;
-                    ploopyvia_config.turbo_fire_keycodes[temp_kcindex] = COMBINE_UINT8(value_data[0], value_data[1]);
-                    update_turbo_fire_kc(temp_kcindex);
-                    pv_dprintf("tfk[%d]:%d\n", temp_kcindex, ploopyvia_config.turbo_fire_keycodes[temp_kcindex]);
-                    pvv_dprintf("turbo_fire_keycodes[%d]: %d\n", temp_kcindex, ploopyvia_config.turbo_fire_keycodes[temp_kcindex]);
-                    break;
-
-            #endif // defined(COMMUNITY_MODULE_TURBO_FIRE_ENABLE)
-
             case id_ploopystuff_dpi_as_slider:
                 ploopyvia_config.dpi_as_slider = *value_data;
                 pv_dprintf("dpsl:%d\n", ploopyvia_config.dpi_as_slider);
@@ -491,24 +381,9 @@
                     break;
             #endif // defined(COMMUNITY_MODULE_POINTING_DEVICE_ACCEL_ENABLE)
 
-            #if defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE) && defined(TASK_SWITCH_MENUS_ENABLE)
-                case id_ploopystuff_task_switch_delay:
-                    ploopyvia_config.task_switch_delay = COMBINE_UINT8(value_data[0], value_data[1]);
-                    update_task_switch();
-                    break;
-                case id_ploopystuff_task_switch_tap_key:
-                    ploopyvia_config.task_switch_tap_key = COMBINE_UINT8(value_data[0], value_data[1]);
-                    update_task_switch();
-                    break;
-                case id_ploopystuff_task_switch_mod:
-                    ploopyvia_config.task_switch_mod = *value_data;
-                    update_task_switch();
-                    break;
-                case id_ploopystuff_task_switch_rev_mod:
-                    ploopyvia_config.task_switch_rev_mod = *value_data;
-                    update_task_switch();
-                    break;
-            #endif // defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE)  && defined(TASK_SWITCH_MENUS_ENABLE)
+            case id_ploopystuff_task_switch_delay:
+                ploopyvia_config.task_switch_delay = MIN(COMBINE_UINT8(value_data[0], value_data[1]), 10000);
+                break;
             default: aplus_via_set(*value_id, value_data); break; // A+
         }
     }
@@ -680,102 +555,6 @@
                     break;
             #endif // defined( COMMUNITY_MODULE_DRAGSCROLL_STRAIGHTEN_ENABLE)
 
-            case id_ploopystuff_dragscroll_dragact_a_up:
-                value_data[0] = ploopyvia_config.dragscroll_dragact_a_up >> 8;
-                value_data[1] = ploopyvia_config.dragscroll_dragact_a_up & 0xFF;
-                pv_dprintf("daau:%d\n", ploopyvia_config.dragscroll_dragact_a_up);
-                pvv_dprintf("dragscroll_dragact_a_up: %d\n", ploopyvia_config.dragscroll_dragact_a_up);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_a_down:
-                value_data[0] = ploopyvia_config.dragscroll_dragact_a_down >> 8;
-                value_data[1] = ploopyvia_config.dragscroll_dragact_a_down & 0xFF;
-                pv_dprintf("daad:%d\n", ploopyvia_config.dragscroll_dragact_a_down);
-                pvv_dprintf("dragscroll_dragact_a_down: %d\n", ploopyvia_config.dragscroll_dragact_a_down);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_a_left:
-                value_data[0] = ploopyvia_config.dragscroll_dragact_a_left >> 8;
-                value_data[1] = ploopyvia_config.dragscroll_dragact_a_left & 0xFF;
-                pv_dprintf("daal:%d\n", ploopyvia_config.dragscroll_dragact_a_left);
-                pvv_dprintf("dragscroll_dragact_a_left: %d\n", ploopyvia_config.dragscroll_dragact_a_left);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_a_right:
-                value_data[0] = ploopyvia_config.dragscroll_dragact_a_right >> 8;
-                value_data[1] = ploopyvia_config.dragscroll_dragact_a_right & 0xFF;
-                pv_dprintf("daar:%d\n", ploopyvia_config.dragscroll_dragact_a_right);
-                pvv_dprintf("dragscroll_dragact_a_right: %d\n", ploopyvia_config.dragscroll_dragact_a_right);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_b_up:
-                value_data[0] = ploopyvia_config.dragscroll_dragact_b_up >> 8;
-                value_data[1] = ploopyvia_config.dragscroll_dragact_b_up & 0xFF;
-                pv_dprintf("dabu:%d\n", ploopyvia_config.dragscroll_dragact_b_up);
-                pvv_dprintf("dragscroll_dragact_b_up: %d\n", ploopyvia_config.dragscroll_dragact_b_up);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_b_down:
-                value_data[0] = ploopyvia_config.dragscroll_dragact_b_down >> 8;
-                value_data[1] = ploopyvia_config.dragscroll_dragact_b_down & 0xFF;
-                pv_dprintf("dabd:%d\n", ploopyvia_config.dragscroll_dragact_b_down);
-                pvv_dprintf("dragscroll_dragact_b_down: %d\n", ploopyvia_config.dragscroll_dragact_b_down);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_b_left:
-                value_data[0] = ploopyvia_config.dragscroll_dragact_b_left >> 8;
-                value_data[1] = ploopyvia_config.dragscroll_dragact_b_left & 0xFF;
-                pv_dprintf("dabl:%d\n", ploopyvia_config.dragscroll_dragact_b_left);
-                pvv_dprintf("dragscroll_dragact_b_left: %d\n", ploopyvia_config.dragscroll_dragact_b_left);
-                break;
-
-            case id_ploopystuff_dragscroll_dragact_b_right:
-                value_data[0] = ploopyvia_config.dragscroll_dragact_b_right >> 8;
-                value_data[1] = ploopyvia_config.dragscroll_dragact_b_right & 0xFF;
-                pv_dprintf("dabr:%d\n", ploopyvia_config.dragscroll_dragact_b_right);
-                pvv_dprintf("dragscroll_dragact_b_right: %d\n", ploopyvia_config.dragscroll_dragact_b_right);
-                break;
-
-            #if defined(COMMUNITY_MODULE_TURBO_FIRE_ENABLE)
-                case id_ploopystuff_turbo_fire_keycode_count:
-                    *value_data = get_turbo_fire_keycount();
-                    pv_dprintf("tfcou:%d\n", get_turbo_fire_keycount());
-                    pvv_dprintf("turbo_fire_keycode_count: %d\n", get_turbo_fire_keycount());
-                    break;
-
-                case id_ploopystuff_turbo_fire_rate:
-                    if( ploopyvia_config.turbo_fire_rate_range >= 100){
-                        value_data[0] = ploopyvia_config.turbo_fire_rate >> 8;
-                        value_data[1] = ploopyvia_config.turbo_fire_rate & 0xFF;
-                    }
-                    else{
-                        *value_data = ploopyvia_config.turbo_fire_rate;
-                    }
-                    pv_dprintf("tfr:%d\n", ploopyvia_config.turbo_fire_rate);
-                    pvv_dprintf("turbo_fire_rate: %d\n", ploopyvia_config.turbo_fire_rate);
-                    break;
-
-                case id_ploopystuff_turbo_fire_rate_range:
-                    *value_data = ploopyvia_config.turbo_fire_rate_range;
-                    pv_dprintf("tfrr:%d\n", ploopyvia_config.turbo_fire_rate_range);
-                    pvv_dprintf("turbo_fire_rate_range: %d\n", ploopyvia_config.turbo_fire_rate_range);
-                    break;
-
-                case id_ploopystuff_turbo_fire_duration:
-                    *value_data = ploopyvia_config.turbo_fire_duration;
-                    pv_dprintf("tfd:%d\n", ploopyvia_config.turbo_fire_duration);
-                    pvv_dprintf("turbo_fire_duration: %d\n", ploopyvia_config.turbo_fire_duration);
-                    break;
-
-                case id_ploopystuff_turbo_fire_keycode_a...(id_ploopystuff_turbo_fire_keycode_a + TURBO_FIRE_KEYCOUNT - 1):
-                    uint8_t temp_kcindex = *value_id - id_ploopystuff_turbo_fire_keycode_a;
-                    value_data[0] = ploopyvia_config.turbo_fire_keycodes[temp_kcindex] >> 8;
-                    value_data[1] = ploopyvia_config.turbo_fire_keycodes[temp_kcindex] & 0xFF;
-                    pv_dprintf("tfk[%d]:%d\n", temp_kcindex, ploopyvia_config.turbo_fire_keycodes[temp_kcindex]);
-                    pvv_dprintf("turbo_fire_keycodes[%d]: %d\n", temp_kcindex, ploopyvia_config.turbo_fire_keycodes[temp_kcindex]);
-                    break;
-            #endif // defined(COMMUNITY_MODULE_TURBO_FIRE_ENABLE)
-
             case id_ploopystuff_dpi_as_slider:
                 *value_data = ploopyvia_config.dpi_as_slider;
                 pvv_dprintf("dpi_as_slider: %d\n", ploopyvia_config.dpi_as_slider);
@@ -862,46 +641,6 @@
                 #endif // COMMUNITY_MODULE_PMW_ROTATION_ENABLE
                 break;
 
-            case id_ploopystuff_feature_task_switch:
-                #if defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE)
-                    *value_data = FEATURE_AVAILABLE;
-                    pvv_dprintf("feature_task_switch:%d\n", FEATURE_AVAILABLE);
-                #else
-                    *value_data = FEATURE_UNAVAILABLE;
-                    pvv_dprintf("feature_task_switch:%d\n", FEATURE_UNAVAILABLE);
-                #endif // COMMUNITY_MODULE_TASK_SWITCH_ENABLE
-                break;
-
-            case id_ploopystuff_feature_task_switch_menus:
-                #if defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE) && defined(TASK_SWITCH_MENUS_ENABLE)
-                    *value_data = FEATURE_AVAILABLE;
-                    pvv_dprintf("feature_task_switch_menus:%d\n", FEATURE_AVAILABLE);
-                #else
-                    *value_data = FEATURE_UNAVAILABLE;
-                    pvv_dprintf("feature_task_switch_menus:%d\n", FEATURE_UNAVAILABLE);
-                #endif // COMMUNITY_MODULE_TASK_SWITCH_ENABLE && defined(TASK_SWITCH_MENUS_ENABLE)
-                break;
-
-            case id_ploopystuff_feature_turbo_fire:
-                #if defined(COMMUNITY_MODULE_TURBO_FIRE_ENABLE)
-                    *value_data = FEATURE_AVAILABLE;
-                    pvv_dprintf("feature_sensor_rotation:%d\n", FEATURE_AVAILABLE);
-                #else
-                    *value_data = FEATURE_UNAVAILABLE;
-                    pvv_dprintf("feature_sensor_rotation:%d\n", FEATURE_UNAVAILABLE);
-                #endif // COMMUNITY_MODULE_TURBO_FIRE_ENABLE
-                break;
-
-            case id_ploopystuff_feature_morse_code:
-                #if defined(COMMUNITY_MODULE_MORSE_CODE_ENABLE)
-                    *value_data = FEATURE_AVAILABLE;
-                    pvv_dprintf("feature_morse_code:%d\n", FEATURE_AVAILABLE);
-                #else
-                    *value_data = FEATURE_UNAVAILABLE;
-                    pvv_dprintf("feature_morse_code:%d\n", FEATURE_UNAVAILABLE);
-                #endif // COMMUNITY_MODULE_MORSE_CODE_ENABLE
-                break;
-
             case id_ploopystuff_feature_pointing_device_accel:
                 #if(defined(COMMUNITY_MODULE_POINTING_DEVICE_ACCEL_ENABLE)||defined(COMMUNITY_MODULE_BASIC_POINTING_ACCELERATION_ENABLE))
                     *value_data = FEATURE_AVAILABLE;
@@ -979,30 +718,10 @@
                     break;
             #endif // defined(COMMUNITY_MODULE_POINTING_DEVICE_ACCEL_ENABLE)
 
-            #if defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE) && defined(TASK_SWITCH_MENUS_ENABLE)
-                case id_ploopystuff_task_switch_delay:
-                    value_data[0] = ploopyvia_config.task_switch_delay >> 8;
-                    value_data[1] = ploopyvia_config.task_switch_delay & 0xFF;
-                    pv_dprintf("TSd:%d\n", ploopyvia_config.task_switch_delay);
-                    pvv_dprintf("task_switch_delay: %d\n", ploopyvia_config.task_switch_delay);
-                    break;
-                case id_ploopystuff_task_switch_tap_key:
-                    value_data[0] = ploopyvia_config.task_switch_tap_key >> 8;
-                    value_data[1] = ploopyvia_config.task_switch_tap_key & 0xFF;
-                    pv_dprintf("TSk:%d\n", ploopyvia_config.task_switch_tap_key);
-                    pvv_dprintf("task_switch_tap_key: %d\n", ploopyvia_config.task_switch_tap_key);
-                    break;
-                case id_ploopystuff_task_switch_mod:
-                    *value_data = ploopyvia_config.task_switch_mod;
-                    pv_dprintf("TSm:%d\n", ploopyvia_config.task_switch_mod);
-                    pvv_dprintf("task_switch_mod: %d\n", ploopyvia_config.task_switch_mod);
-                    break;
-                case id_ploopystuff_task_switch_rev_mod:
-                    *value_data = ploopyvia_config.task_switch_rev_mod;
-                    pv_dprintf("TSr:%d\n", ploopyvia_config.task_switch_rev_mod);
-                    pvv_dprintf("task_switch_rev_mod: %d\n", ploopyvia_config.task_switch_rev_mod);
-                    break;
-            #endif // defined(COMMUNITY_MODULE_TASK_SWITCH_ENABLE) && defined(TASK_SWITCH_MENUS_ENABLE)
+            case id_ploopystuff_task_switch_delay:
+                value_data[0] = ploopyvia_config.task_switch_delay >> 8;
+                value_data[1] = ploopyvia_config.task_switch_delay & 0xFF;
+                break;
             default: aplus_via_get(*value_id, value_data); break; // A+
         }
     }

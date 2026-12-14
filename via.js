@@ -1,7 +1,7 @@
 // A+ config: keycode tables, name <-> code, macro text <-> bytes, VIA protocol calls.
 // No DOM here, so test.mjs can run it in node. Keycode values are QMK's (VIA protocol 12+).
 
-export const VID = 0x5043, PID = 0x81DB, LAYERS = 8, COLS = 8, CUSTOM_ROWS = 3;
+export const VID = 0x5043, PID = 0x81DB, LAYERS = 8, COLS = 8, CUSTOM_ROWS = 4;
 
 // Buttons in matrix column order, positions from Ploopy's info.json (units).
 export const BUTTONS = [
@@ -75,16 +75,36 @@ const STOCK_PLOOPY = [[0x7E44, 'PKC_GESTURE', 'Flick gesture', 'Hold and flick t
 const BASE = KEYS.splice(0), SPECIAL = BASE.filter(k => k.group === 'Special');
 BASE.splice(BASE.length - SPECIAL.length);
 
-// Custom firmware: Ploopy group = definition's customKeycodes (0x7E00+i) plus OS_* and the drag-scroll tap dance.
+// Custom firmware: OS group = OS_* keys; Ploopy group = the other customKeycodes (0x7E00+i) and the tap dances.
 const OS_KEYS = [[0x7E40, 'OS_COPY', 'Copy', 'Copy (Cmd/Ctrl)'], [0x7E41, 'OS_PASTE', 'Paste', 'Paste (Cmd/Ctrl)'],
   [0x7E42, 'OS_CUT', 'Cut', 'Cut (Cmd/Ctrl)'], [0x7E43, 'OS_UNDO', 'Undo', 'Undo (Cmd/Ctrl)'],
   [0x7E44, 'OS_REDO', 'Redo', 'Redo (Cmd/Ctrl)'],
-  [0x7E45, 'OS_APP_NEXT', 'Next app', 'Next app (OS): Cmd+Tab on macOS, Alt+Tab elsewhere. Repeat within 0.9 s to keep cycling; a click picks'],
-  [0x7E46, 'OS_APP_PREV', 'Prev app', 'Previous app (OS): Cmd+Shift+Tab on macOS, Alt+Shift+Tab elsewhere'],
+  [0x7E45, 'OS_APP_NEXT', 'Next app', 'Next app (OS): Cmd+Tab on macOS, Alt+Tab elsewhere. Repeat to cycle. Adjust the release delay in Settings → A+ → App switching'],
+  [0x7E46, 'OS_APP_PREV', 'Prev app', 'Previous app (OS): Cmd+Shift+Tab on macOS, Alt+Shift+Tab elsewhere. Uses the same release delay as Next app'],
   [0x7E47, 'OS_ZOOM_IN', 'Zoom in', 'Zoom in (OS): Cmd+= on macOS, Ctrl+= elsewhere'],
   [0x7E48, 'OS_ZOOM_OUT', 'Zoom out', 'Zoom out (OS): Cmd+- on macOS, Ctrl+- elsewhere'],
   [0x7E49, 'OS_ZOOM_RST', 'Zoom reset', 'Actual size (OS): Cmd+0 on macOS, Ctrl+0 elsewhere'],
-  [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle (any click exits and passes through), hold for momentary']];
+  [0x7E4A, 'OS_TAB_NEW', 'New tab', 'New tab (OS): Cmd+T on macOS, Ctrl+T elsewhere'],
+  [0x7E4B, 'OS_TAB_NEXT', 'Next tab', 'Next tab: Ctrl+Tab'],
+  [0x7E4C, 'OS_TAB_PREV', 'Prev tab', 'Previous tab: Ctrl+Shift+Tab'],
+  [0x7E4D, 'OS_TAB_CLOSE', 'Close tab', 'Close tab (OS): Cmd+W on macOS, Ctrl+W elsewhere'],
+  [0x7E4E, 'OS_WIN_CLOSE', 'Close window', 'Close/quit window (OS): Cmd+Q on macOS, Alt+F4 elsewhere'],
+  [0x7E4F, 'OS_SEL_ALL', 'Select all', 'Select all (OS): Cmd+A on macOS, Ctrl+A elsewhere'],
+  [0x7E50, 'OS_DEL_WORD', 'Del word', 'Delete word forward (OS): Opt+Del on macOS, Ctrl+Del elsewhere'],
+  [0x7E51, 'OS_BSPC_WORD', 'Bspc word', 'Delete word backward (OS): Opt+Bksp on macOS, Ctrl+Bksp elsewhere'],
+  [0x7E52, 'OS_SEL_WORD', 'Select word', 'Select whole word (OS): Opt+← then Opt+Shift+→ on macOS, Ctrl+← then Ctrl+Shift+→ elsewhere'],
+  [0x7E53, 'OS_WORD_LEFT', 'Word ←', 'Move word left (OS): Opt+← on macOS, Ctrl+← elsewhere'],
+  [0x7E54, 'OS_WORD_RIGHT', 'Word →', 'Move word right (OS): Opt+→ on macOS, Ctrl+→ elsewhere'],
+  [0x7E55, 'OS_SEL_WORD_L', 'Sel word ←', 'Select word left (OS): Opt+Shift+← on macOS, Ctrl+Shift+← elsewhere'],
+  [0x7E56, 'OS_SEL_WORD_R', 'Sel word →', 'Select word right (OS): Opt+Shift+→ on macOS, Ctrl+Shift+→ elsewhere'],
+  [0x7E57, 'OS_DEL_LINE', 'Del line →', 'Delete to end of line (OS): Cmd+Shift+→ then Del on macOS, Shift+End then Del elsewhere'],
+  [0x7E58, 'OS_BSPC_LINE', 'Bspc line ←', 'Delete to start of line (OS): Cmd+Bksp on macOS, Shift+Home then Bksp elsewhere'],
+  [0x7E59, 'OS_SEL_LINE', 'Select line', 'Select whole line (OS): Cmd+← then Cmd+Shift+→ on macOS, Home then Shift+End elsewhere'],
+  [0x7E5A, 'OS_LINE_START', 'Line start', 'Jump to line start (OS): Cmd+← on macOS, Home elsewhere'],
+  [0x7E5B, 'OS_LINE_END', 'Line end', 'Jump to line end (OS): Cmd+→ on macOS, End elsewhere'],
+  [0x7E5C, 'OS_SEL_LINE_L', 'Sel line ←', 'Select to line start (OS): Cmd+Shift+← on macOS, Shift+Home elsewhere'],
+  [0x7E5D, 'OS_SEL_LINE_R', 'Sel line →', 'Select to line end (OS): Cmd+Shift+→ on macOS, Shift+End elsewhere'],];
+const DRAG_TD_KEY = [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle (any click exits and passes through), hold for momentary'];
 
 // One-click flick sets (custom firmware): matrix row 1, columns in this order. Unlisted directions get KC_NO.
 export const FLICK_DIRS = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
@@ -99,14 +119,75 @@ export const flickPreset = name => FLICK_DIRS.map(d => parseKeycode(FLICK_PRESET
 
 let byCode, byName;
 export const TD_COUNT = 16, COMBO_COUNT = 16, COMBO_GLOBAL = 255;
+export const KO_COUNT = 8, MBO_COUNT = 8, COLOUR_COUNT = 16, MBO_UNUSED = 255;
+// Left-hand mirror of row 0 (keymap.c hand_swap_config). An involution.
+export const mirrorCol = c => [5, 4, 3, 2, 1, 0, 7, 6][c];
+export const mirrorMask = m => [0, 1, 2, 3, 4, 5, 6, 7].reduce((out, c) => m >> c & 1 ? out | 1 << mirrorCol(c) : out, 0);
+
+// Tap dance slot bookkeeping. `vals` is a Map or plain object of setting values by id.
+export const TD_FIELD_KEYS = ['tap', 'hold', 'dtap', 'taphold'];
+export const tdIndex = code => code >= 0x5701 && code <= 0x5700 + TD_COUNT ? code - 0x5701 : -1;
+// OS-aware keys: OS_DESK_NEXT/PREV (0x7E1E/F) and the keymap's OS_* user keycodes.
+export const OS_USER_FIRST = 0x7E40, OS_USER_LAST = 0x7E5D;
+export const isOsKeycode = code => code === 0x7E1E || code === 0x7E1F || (code >= OS_USER_FIRST && code <= OS_USER_LAST);
+// Match td_event in aplus_dynamic.c. TD(0) resolves directly to drag scroll.
+// Retired Ploopy slots, transparent keys and nested configurable dances have no action.
+export function tdSupports(code, version = 8) {
+  if (!Number.isInteger(code) || code < 2 || code > 0xFFFF) return false;
+  if (code < 0x2000 || [0x5200, 0x5220, 0x5260].includes(code & ~0x1F) || code === 0x7E1B || isOsKeycode(code)) return true;
+  if (version < 8) return false;
+  return code <= 0x52FF || (code >= 0x5600 && code <= 0x5700) ||
+    (code >= 0x7700 && code <= 0x770F) || [0x7C00, 0x7C01, 0x7C03].includes(code) ||
+    code === 0x7E00 || (code >= 0x7E07 && code <= 0x7E0A) ||
+    (code >= 0x7E0D && code <= 0x7E0F) || (code >= 0x7E1B && code <= 0x7E1D);
+}
+// Matches aplus_dynamic.c ap_ko_process(): basic or modded keys, or ap_os_ko_ok() (OS-aware except app switching).
+export const koReplacementSupports = code => code > 1 && (code < 0x2000 || (isOsKeycode(code) && code !== 0x7E45 && code !== 0x7E46));
+// mods: 1 Ctrl, 2 Shift, 4 Alt, 8 GUI.
+export const KO_PRESETS = [
+  { name: 'Shift + Bksp → Del', mods: 2, trigger: 0x2A, replacement: 0x4C },
+  { name: 'Ctrl + Bksp → Bspc word (OS)', mods: 1, trigger: 0x2A, replacement: 0x7E51 },
+  { name: 'Shift + Vol + → Bright +', mods: 2, trigger: 0xA9, replacement: 0xBD },
+  { name: 'Shift + Vol − → Bright −', mods: 2, trigger: 0xAA, replacement: 0xBE },
+];
+const getter = vals => k => vals instanceof Map ? vals.get(k) : vals[k];
+export function tdRefCount(keymap, vals, i) {
+  const code = 0x5701 + i;
+  let n = (keymap ? keymap.flat() : []).filter(c => c === code).length;
+  if (vals) {
+    const get = getter(vals);
+    for (let j = 0; j < COMBO_COUNT; j++) if (get(`id_ap_combo${j}_out`) === code) n++;
+    for (let j = 0; j < MBO_COUNT; j++) if (get(`id_ap_mbo${j}_out`) === code) n++;
+  }
+  return n;
+}
+export function tdHasData(vals, i) {
+  if (!vals) return false;
+  const get = getter(vals);
+  return TD_FIELD_KEYS.some(f => get(`id_ap_td${i}_${f}`));
+}
+const tdTaken = (keymap, vals, i) => tdRefCount(keymap, vals, i) > 0 || tdHasData(vals, i);
+export function tdUsedCount(keymap, vals) {
+  let n = 0;
+  for (let i = 0; i < TD_COUNT; i++) if (tdTaken(keymap, vals, i)) n++;
+  return n;
+}
+export function tdNextFree(keymap, vals) {
+  for (let i = 0; i < TD_COUNT; i++) if (!tdTaken(keymap, vals, i)) return i;
+  return -1;
+}
 
 // Switch the key tables between stock and custom firmware. Call again after reading the definition's customKeycodes.
 export function useFirmware(custom = false, defs = []) {
-  const ploopy = custom
-    ? [...defs.map((d, i) => /Jiggler/.test(d.name) ? null : [0x7E00 + i, d.name, d.shortName || d.name, d.title || d.name]).filter(Boolean), ...OS_KEYS, // jiggler is not built: skip it, keep the index
-       ...Array.from({ length: TD_COUNT }, (_, i) => [0x5701 + i, `TD(${i + 1})`, `Tap dance ${i + 1}`, `Tap dance ${i + 1}: set tap, hold, double tap and tap+hold`])]
-    : STOCK_PLOOPY;
-  KEYS.splice(0, KEYS.length, ...BASE, ...ploopy.map(([code, name, label, tip]) => ({ code, name, label, tip, group: 'Ploopy' })), ...SPECIAL);
+  const entries = (group, list) => list.map(([code, name, label, tip]) => ({ code, name, label, tip, group }));
+  const own = custom ? defs.map((d, i) => /Jiggler/.test(d.name) || d.title === '(unused)' ? null // jiggler and retired slots: skip, keep the index
+    : [0x7E00 + i, d.name, d.shortName || d.name, d.title || d.name]).filter(Boolean) : [];
+  const isOs = k => k[1].startsWith('OS_');
+  const tds = Array.from({ length: TD_COUNT }, (_, i) => [0x5701 + i, `TD(${i + 1})`, `Tap dance ${i + 1}`, `Tap dance ${i + 1}: set tap, hold, double tap and tap+hold`]);
+  const extra = custom
+    ? [...entries('OS', [...own.filter(isOs), ...OS_KEYS]), ...entries('Ploopy', [...own.filter(k => !isOs(k)), DRAG_TD_KEY, ...tds])]
+    : entries('Ploopy', STOCK_PLOOPY);
+  KEYS.splice(0, KEYS.length, ...BASE, ...extra, ...SPECIAL);
   byCode = new Map(KEYS.map(k => [k.code, k]));
   byName = new Map();
   for (const k of KEYS) {
@@ -337,13 +418,17 @@ export async function detectCustom(dev) {
   const r = await dev.cmd([0x08, 0x00, 232]);
   return r[0] === 0x08 ? (r[3] << 8 | r[4]) || 1 : 0;
 }
+export async function detectVersion(dev) {
+  const r = await dev.cmd([0x08, 0x00, 130]);
+  return r[0] === 0x08 ? r[3] : 0;
+}
 
-// rows omitted: detect custom firmware (3 rows) vs stock (1 row). keymap[layer] is flat, index row*8+col.
+// rows omitted: detect custom firmware (4 rows in v6+, 3 rows in v1-v5) vs stock (1 row). keymap[layer] is flat, index row*8+col.
 export async function readDevice(dev, rows) {
   const p = await check(dev, [0x01]);
   const protocol = p[1] << 8 | p[2];
   const custom = rows ? rows > 1 : !!(await detectCustom(dev));
-  rows ??= custom ? CUSTOM_ROWS : 1;
+  if (rows == null) rows = custom ? ((await detectVersion(dev)) >= 6 ? CUSTOM_ROWS : 3) : 1;
   const layers = Math.min((await check(dev, [0x11]))[1], LAYERS);
   const keymap = await readKeymap(dev, layers, rows);
   const macroCount = (await check(dev, [0x0C]))[1];
@@ -420,7 +505,7 @@ export async function writeItem(dev, it, n) {
 // Last ball stroke from the firmware (value 138): seq counts strokes, dir 0-7 = E..NE or 255 when too short.
 export async function readGesture(dev) {
   const r = await check(dev, [0x08, 0, 138]);
-  return { seq: r[3], dir: r[4], dist: r[5] | r[6] << 8, armed: !!(r[7] & 1), fourWay: !!(r[7] & 2) };
+  return { seq: r[3], dir: r[4], dist: r[5] | r[6] << 8, armed: !!(r[7] & 1), fourWay: !!(r[7] & 2), primary: !!(r[7] & 4) };
 }
 
 // ---- Full backup: keymap, macros and every custom setting in one JSON file ----
@@ -451,12 +536,22 @@ export function validateBackup(f) {
   return f;
 }
 
+// v8 and earlier used separate drag actions and a second app switcher.
+const legacyNames = new Map([['Ploopy Drag Scroll', 0x7E01], ['Better DragSc Moment', 0x7E02], ['Better DragSc Toggle', 0x7E03],
+  ['Task Switch Next', 0x7E05], ['Task Switch Prev', 0x7E06]]);
+const migrateAction = c => c >= 0x7E01 && c <= 0x7E03 ? 0x5700
+  : c === 0x7E05 || c === 0x7E06 ? c + 0x40 : c >= 0x7E10 && c <= 0x7E1A ? null : c;
+
 // Saved settings -> [item, value] writes for this definition, skipping unchanged and unknown ids (plan.skipped).
 // Ids with several items (value width set by another setting) go last, through the item that shows once the rest is set.
 export function settingsPlan(menus, saved, vals) {
   const items = menuItems(menus).filter(it => !isInfoOnly(it)), plan = [];
   const of = id => items.filter(it => it.content[0] === id);
-  const known = Object.keys(saved).filter(id => of(id).length);
+  saved = { ...saved };
+  for (const id of Object.keys(saved)) {
+    if (of(id)[0]?.type === 'keycode') saved[id] = migrateAction(saved[id]);
+  }
+  const known = Object.keys(saved).filter(id => of(id).length && saved[id] != null);
   plan.skipped = Object.keys(saved).length - known.length;
   const merged = new Map([...vals, ...known.map(id => [id, saved[id]])]);
   const ids = known.filter(id => vals.get(id) !== saved[id]);
@@ -479,10 +574,15 @@ export function showIf(expr, vals) {
 // custom user codes (0x7E00-0x7EFF) and tap dances (0x57xx) across firmware kinds, since they mean different things there.
 export function restorePlan(b, rows, layers) {
   const plan = []; plan.skipped = 0;
-  const code = k => { if (typeof k === 'number') return k; try { return parseKeycode(k); } catch { return null; } };
+  const code = k => {
+    if (typeof k === 'number') return k;
+    if (rows > 1 && legacyNames.has(k)) return legacyNames.get(k);
+    try { return parseKeycode(k); } catch { return null; }
+  };
   const flat = b.codes ?? b.layers.map(l => l.map(code));
   flat.slice(0, layers).forEach((l, li) => l.slice(0, rows * COLS).forEach((c, i) => {
     const foreign = b.custom !== undefined && b.custom !== (rows > 1) && (c >= 0x7E00 && c < 0x7F00 || c >= 0x5700 && c < 0x5800);
+    if (rows > 1) c = migrateAction(c);
     if (c == null || foreign) return plan.skipped++;
     plan.push([li, i >> 3, i & 7, c]);
   }));
@@ -498,10 +598,14 @@ export class FakeAPlus {
       const set = (key, ...b) => this.values.set(key, b);
       set('0,0', 3); // plodah menus version
       set('0,28', 1); // drag scroll ends on click (config.h BETTER_DRAGSCROLL_END_ON_KEYPRESS)
-      set('0,130', 5); // A+ firmware version: v5 adds 16 tap dances and 16 physical-button combos
+      set('0,88', 3, 132); // 900 ms app switching delay
+      set('0,130', 9); // A+ firmware version
       set('0,132', 0); // orientation 0° (keymap.c eeconfig_init_aplus)
       set('0,133', 30); set('0,134', 15); set('0,135', 0); // drag scroll idle exit 30 s, armed flick 1.5 s, 8-way (ap_upgrade)
-      set('0,136', 0); set('0,137', 1); // layer idle exit off, wiggle layer 1
+      set('0,136', 0); // layer idle exit off
+      set('0,144', 0x3F); set('0,145', 1); set('0,146', 0, 200); set('0,147', 0, 120); set('0,148', 0); // lights, mirror, tap-hold
+      for (let i = 0; i < KO_COUNT; i++) set(`0,149,${i},3`, COMBO_GLOBAL);
+      for (let i = 0; i < MBO_COUNT; i++) { set(`0,150,${i},0`, MBO_UNUSED); set(`0,150,${i},2`, COMBO_GLOBAL); }
       set('0,138', 0, 255, 0, 0, 0); // gesture tester: no stroke yet
       [235, 236, 237, 238, 239, 240, 242, 243, 244, 245, 246].forEach(id => set('0,' + id, 1)); // every feature built in
       set('0,250', 1); set('0,251', 2); // PMW3360, RP2040
@@ -509,34 +613,36 @@ export class FakeAPlus {
       set('0,142', 0, 50);
       for (let i = 0; i < TD_COUNT; i++) set(`0,140,${i},4`, 0, 200);
       for (let i = 0; i < COMBO_COUNT; i++) set(`0,141,${i},1`, COMBO_GLOBAL);
-      [[180, 220], [66, 240], [0, 255], [128, 255], [128, 255], [128, 255], [128, 255], [128, 255], [10, 250], [240, 250]]
-        .forEach(([h, s], i) => set(`0,143,${i}`, h, s)); // stock colours: NAVBLUE, NAVGREEN, RED, CYAN..., GESTUREYELLOW, OPTIONCHANGED
+      [[180, 220], [66, 240], [0, 255], [128, 255], [128, 255], [128, 255], [128, 255], [128, 255], [10, 250], [240, 250],
+        [135, 240], [220, 240], [85, 240], [30, 250], [195, 240], [0, 255]]
+        .forEach(([h, s], i) => set(`0,143,${i}`, h, s)); // stock colours (aplus_dynamic.c dyn_defaults)
       [6, 9, 12, 16, 24].forEach((d, i) => set(`0,31,${i}`, d)); // DPI presets x100
     }
     this.keymap = this.defaults();
     this.macro = new Uint8Array(3907);
     this.pressed = 0;
   }
-  // Demo stroke for the gesture tester, as the firmware records it (keymap.c flick_finish).
-  flick(dir, dist, armed = false, fourWay = false) {
+  // Demo stroke for the gesture tester, as the firmware records it (keymap.c flick_record).
+  flick(dir, dist, armed = false, fourWay = false, primary = false) {
     const seq = (this.values.get('0,138')?.[0] ?? 0) + 1 & 0xFF;
-    this.values.set('0,138', [seq, dir, dist & 0xFF, dist >> 8 & 0xFF, +armed | +fourWay << 1]);
+    this.values.set('0,138', [seq, dir, dist & 0xFF, dist >> 8 & 0xFF, +armed | +fourWay << 1 | +primary << 2]);
   }
   // Layer 1 is the left-hand copy on stock only. Custom firmware mirrors every layer itself, so its layer 1 is transparent.
   defaults() {
     const km = [
       this.custom ? [0xD1, 0xD4, 0xD5, 0x5700, 0xD2, 0xD3, 0x7E1B, 0x5262] : [0xD1, 0xD4, 0xD5, 0x7E45, 0xD2, 0xD3, 0x7E44, 0x5262],
       this.custom ? Array(8).fill(1) : [0xD3, 0xD2, 0x7E45, 0xD4, 0xD5, 0xD1, 0x5262, 0x7E44],
-      this.custom ? [0x7E1C, 0x7E00, 0x7E1D, 0x7E08, 0xAE, 0x7E03, 0x5262, 0x5262] // AP_HAND, KB_DPI_CONFIG, AP_LED, P_SNTGA, KC_MPLY, P_DRGTG
+      this.custom ? [0x7E1C, 0x7E00, 0x7E1D, 0x7E08, 0xAE, 0x5700, 0x5262, 0x5262] // AP_HAND, KB_DPI_CONFIG, AP_LED, P_SNTGA, KC_MPLY, P_DRGTD
         : [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],
       ...Array.from({ length: 5 }, () => Array(8).fill(1)),
     ];
+    const pri = Array(8).fill(0); // row 3: primary ball gestures (KC_NO by default)
     return !this.custom ? km : km.map((l, i) => [...l,
       ...(i === 0 ? [0x7E1E, 0x7E41, 0x7E40, 0x7E42, 0x7E1F, 0x7E43, 0x00AE, 0x7E44, 0xD9, 0xDA, 0xDB, 0xDC, 0, 0, 0, 0]
-        : i === 2 ? [...Array(8).fill(1), 0xAA, 0xA9, 0xAA, 0xA9, 0, 0, 0, 0] : Array(16).fill(1))]); // control layer knobs: volume
+        : i === 2 ? [...Array(8).fill(1), 0xAA, 0xA9, 0xAA, 0xA9, 0, 0, 0, 0] : Array(16).fill(1)), ...pri]); // control layer knobs: volume
   }
-  // Index bytes after the value id: tap dance / combo fields [slot, field], colours and DPI presets [slot].
-  static indexBytes(id) { return id === 140 || id === 141 ? 2 : id === 143 || id === 31 ? 1 : 0; }
+  // Index bytes after the value id: tap dance / combo / override fields [slot, field], colours and DPI presets [slot].
+  static indexBytes(id) { return id === 140 || id === 141 || id === 149 || id === 150 ? 2 : id === 143 || id === 31 ? 1 : 0; }
   // keymap byte n (as in 0x12/0x13): which layer, key index and half of the code
   at(n) { const per = this.keymap[0].length * 2; return [this.keymap[n / per | 0], n % per >> 1, !(n & 1)]; }
   async cmd(req) {

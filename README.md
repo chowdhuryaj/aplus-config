@@ -1,8 +1,22 @@
 # A+ Config
 
-Browser configurator for the Ploopy A+ trackball, no flashing. It talks the VIA protocol over WebHID to the stock A+ firmware.
+[Open A+ Config](https://chowdhuryaj.github.io/aplus-config/) in Chrome or Edge and click Connect A+. The web configurator uses WebHID for stock and custom firmware. Try the [custom demo](https://chowdhuryaj.github.io/aplus-config/?demo=custom) without a device.
 
-Open: https://chowdhuryaj.github.io/aplus-config/ in Chrome or Edge, click Connect A+. `?demo` opens a fake device.
+The web and macOS apps share the root `index.html`, `via.js`, VIA definition and UF2 files. GitHub Pages automatically publishes the repository root on every push to `master`. Edit the shared files once, run `node test.mjs`, and push. Reload the page after deployment. Local edits stay on your machine until pushed.
+
+## macOS app
+
+Install Python 3 with `hidapi` and the Xcode Command Line Tools. Run these commands from the repository root and keep the app in this checkout.
+
+```sh
+mkdir -p "A+ Config.app/Contents/MacOS"
+swiftc -O -framework Cocoa -framework WebKit desktop/main.swift -o "A+ Config.app/Contents/MacOS/aplus-config"
+open "A+ Config.app"
+```
+
+The wrapper starts the local USB helper. You can also run `./firmware/flash.py --serve` and open http://127.0.0.1:18427/. The hosted page can use the helper when the browser allows local network access. One-click flashing uses the local firmware file. Export a full backup in Device before flashing because the helper backs up only the keymap and macros.
+
+## Features
 
 - Keymap for all 8 layers, with the A+'s own keys named (flick gesture, drag scroll, DPI, hand toggle, knob modes).
 - Modifier combos, mod-tap, layer keys, layer-tap, any QMK keycode by name or hex.
@@ -10,14 +24,16 @@ Open: https://chowdhuryaj.github.io/aplus-config/ in Chrome or Edge, click Conne
 - Flash tab: installs the custom firmware below (or Ploopy's original) from the browser, with a keymap backup first.
 
 ## Custom firmware (`firmware/`)
-Ploopy's A+ firmware plus [plodah's Via menus](https://github.com/plodah/ploopy_viamenus) (DPI presets, sniper, drag scroll options, acceleration, rotation, drag actions, task switcher, turbo fire, Morse, wiggle gestures; no mouse jiggler), and:
+Ploopy's A+ firmware plus [plodah's Via menus](https://github.com/plodah/ploopy_viamenus) (DPI presets, sniper, drag scroll options, acceleration, rotation), and:
 - Per-layer knob turns and per-layer flick gestures: matrix rows 1-2 are virtual keys, so they edit like buttons. A knob key set to a wheel key scrolls smoothly.
-- 8 tap dances (tap, hold, double tap, tap-then-hold, own timing) and 8 combos, edited in Settings; put TD(1)..TD(8) on a button.
+- 16 tap dances with independent timing and 16 combos. Assign a dance to a button, combo or mouse button override.
+- Custom firmware v8 and later lets each dance send Ploopy actions, VIA macros, Special commands, layer actions, one-shot modifiers and OS-aware keys. For example, tap for DPI cycle, hold for Sniper A Momentary, double-tap for a macro and tap-then-hold for drag scroll. Drag scroll (TD(0)), LT and MT use the dance’s tap or hold decision. Transparent and nested configurable dances are unavailable. Clear EEPROM erases saved settings when triggered.
 - LED colour per layer plus flick and confirm-blink colours.
 - A+ settings in Via menus: left-hand mode, LED brightness, knob speeds and directions, flick distance, 8- or 4-way flicks, toggled drag scroll idle exit.
-- Wiggle actions add Arm flick (wiggle, stop, then one stroke fires a flick key), sniper toggle and DPI cycle.
-- OS-aware keys: Next/Prev app (Cmd+Tab on macOS, Alt+Tab elsewhere, modifier held 0.9 s after release so repeats keep cycling) and Zoom in/out/reset (Cmd or Ctrl +/-/0). Per-layer flick presets on the page (arrows, zoom, app switch, browser, media).
-- Toggled layers can return to base after idle time; the "Timed layer switch" wiggle turns a chosen layer on. Test tab has a live gesture tester.
+- Drag scroll (TD(0)) toggles on tap and scrolls momentarily on hold. Firmware v9 consolidates the old drag keys into this action.
+- In v9, Settings → A+ → App switching sets how long Command or Alt stays down after releasing Next app or Prev app. Repeat within that window to keep cycling. The range is 0–10,000 ms, with 0 for immediate release. Upgrades keep the saved Task Switch delay. New configurations start at 900 ms.
+- OS-aware keys: Next/Prev app (Cmd+Tab on macOS, Alt+Tab elsewhere, Shift reverses direction) and Zoom in/out/reset (Cmd or Ctrl +/-/0). Per-layer flick presets on the page (arrows, zoom, app switch, browser, media).
+- Toggled layers can return to base after idle time. Test tab has a live gesture tester.
 - Device tab: one JSON backup with layers, macros and every setting.
 - `aplus-viam.json` also works in usevia.app (Design tab, load the file).
 

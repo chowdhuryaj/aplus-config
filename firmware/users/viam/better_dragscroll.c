@@ -44,17 +44,6 @@
         #endif // defined( COMMUNITY_MODULE_DRAGSCROLL_STRAIGHTEN_ENABLE)
     }
 
-    void better_dragscroll_toggle(bool pressed){
-        dprintf("ds_tg\n");
-        if(pressed){
-            ds_state.enabled_bypress ^= 1;
-            ds_state.toggled = ds_state.enabled_bypress;
-            if(ds_state.enabled_bypress){
-                better_dragscroll_resetacc();
-            }
-        }
-    }
-
     void better_dragscroll_momentary(bool pressed){
         dprintf("ds_mo\n");
         ds_state.enabled_bypress = pressed;
@@ -85,56 +74,12 @@
         #endif
     }
 
-    bool process_record_better_dragscroll(uint16_t keycode, keyrecord_t *record) {
-        switch (keycode) {
-            case BETTER_DRAG_SCROLL_MOMENTARY:
-                better_dragscroll_momentary(record->event.pressed);
-                return false;
-            case BETTER_DRAG_SCROLL_TOGGLE:
-                better_dragscroll_toggle(record->event.pressed);
-                return false;
-            case BETTER_DRAG_ACTION_A_MOMENTARY:
-            case BETTER_DRAG_ACTION_B_MOMENTARY:
-                ds_state.dragaction_enabled = record->event.pressed;
-                if(record->event.pressed){
-                    if(ds_state.toggled && better_dragscroll_should_end_on_keypress()){
-                        better_dragscroll_set_toggled(false);
-                    }
-                    better_dragscroll_resetacc();
-                    if(keycode == BETTER_DRAG_ACTION_B_MOMENTARY){
-                        ds_state.dragaction_alt = true;
-                    }
-                    else{
-                        ds_state.dragaction_alt = false;
-                    }
-                }
-                return false;
-            #if defined(TAP_DANCE_ENABLE) && defined(BETTER_DRAGSCROLL_TAPDANCE)
-                case TD(TD_DRAGSCROLL):
-                    return true; // tapdance.c handles toggling/holding drag scroll
-            #endif
-            case KB_DRAG_SCROLL:
-                return true; // ploopyco.c already toggled is_drag_scroll
-
-            default:
-                if(record->event.pressed && better_dragscroll_should_end_on_keypress()){
-                    if(ds_state.toggled){
-                        better_dragscroll_set_toggled(false);
-                    }
-                    #if !defined(PLOOPY_DRAGSCROLL_MOMENTARY)
-                        is_drag_scroll = false;
-                    #endif
-                }
-                break;
-        }
-        return true;
+    static void better_dragscroll_end_on_keypress(void) {
+        if (!better_dragscroll_should_end_on_keypress()) return;
+        if (ds_state.toggled) better_dragscroll_set_toggled(false);
     }
 
     report_mouse_t pointing_device_task_better_dragscroll(report_mouse_t mouse_report) {
-        int16_t tmp_accumulated_v_abs;
-        int16_t tmp_accumulated_h_abs;
-        uint8_t tmp_divisor_h;
-        uint8_t tmp_divisor_v;
         #if defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
             if(ploopyvia_config.pointer_invert_h){
                 mouse_report.x = -mouse_report.x;
@@ -151,15 +96,9 @@
             #endif // BETTER_DRAGSCROLL_POINTERINVERT_Y
         #endif // defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
 
-        if(ds_state.enabled_bylock || ds_state.enabled_bypress || ds_state.dragaction_enabled){
+        if (ds_state.enabled_bylock || ds_state.enabled_bypress) {
             accumulated_v += mouse_report.y;
             accumulated_h += mouse_report.x;
-            tmp_accumulated_v_abs = abs(accumulated_v);
-            tmp_accumulated_h_abs = abs(accumulated_h);
-            tmp_divisor_h = MAX(1, ploopyvia_config.dragscroll_divisor_h / 4);
-            tmp_divisor_v = MAX(1, ploopyvia_config.dragscroll_divisor_v / 4);
-        }
-        if (ds_state.enabled_bylock || ds_state.enabled_bypress) {
             #if defined( COMMUNITY_MODULE_DRAGSCROLL_STRAIGHTEN_ENABLE)
                 if(ploopyvia_config.dragscroll_straighten_sensitivity){
                     mouse_report = pointing_device_task_dragscroll_straighten(mouse_report);
@@ -197,91 +136,6 @@
             #endif // defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
 
             // Clear the X and Y values of the mouse report
-            mouse_report.x = 0;
-            mouse_report.y = 0;
-        }
-        else if (ds_state.dragaction_enabled){
-            dprintf( "v:%d(%d)|h:%d(%d)|v>h:%d \n",
-                accumulated_v, tmp_accumulated_v_abs,
-                (accumulated_h), tmp_accumulated_h_abs,
-                (tmp_accumulated_v_abs > tmp_accumulated_h_abs)
-            );
-            if(
-                #if defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
-                    (
-                        ploopyvia_config.dragscroll_divisor_h > 0 &&
-                        1 <= (tmp_accumulated_h_abs /
-                          ((tmp_divisor_h) * BETTER_DRAGSCROLL_DRAGACTION_DIVISOR))
-                    ) ||
-                    (
-                        ploopyvia_config.dragscroll_divisor_v > 0 &&
-                        1 <= (tmp_accumulated_v_abs /
-                          ((tmp_divisor_v) * BETTER_DRAGSCROLL_DRAGACTION_DIVISOR))
-                    )
-                #else // defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
-                    (
-                        1 <= (tmp_accumulated_h_abs /
-                          (BETTER_DRAGSCROLL_DIVISOR_H * BETTER_DRAGSCROLL_DRAGACTION_DIVISOR))
-                    ) ||
-                    (
-                        1 <= (tmp_accumulated_v_abs /
-                          (BETTER_DRAGSCROLL_DIVISOR_V * BETTER_DRAGSCROLL_DRAGACTION_DIVISOR))
-                    )
-                #endif // defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
-            )  {
-                if( tmp_accumulated_v_abs > tmp_accumulated_h_abs ){
-                    if(((accumulated_v) <= -1 && !ploopyvia_config.dragscroll_invert_v) || ((accumulated_v) >= 1 && ploopyvia_config.dragscroll_invert_v)) {
-                        if(!ds_state.dragaction_alt){
-                            tap_code16(ploopyvia_config.dragscroll_dragact_a_down);
-                            dprintf("AD\n");
-                        }
-                        else{
-                            tap_code16(ploopyvia_config.dragscroll_dragact_b_down);
-                            dprintf("BD\n");
-                        }
-                    }
-                    else {
-                        if(!ds_state.dragaction_alt){
-                            tap_code16(ploopyvia_config.dragscroll_dragact_a_up);
-                            dprintf("AU\n");
-                        }
-                        else{
-                            tap_code16(ploopyvia_config.dragscroll_dragact_b_up);
-                            dprintf("BU\n");
-                        }
-                    }
-                }
-                else {
-                    if( ((accumulated_h) <= -1 && !ploopyvia_config.dragscroll_invert_h) || ((accumulated_h) >= 1 && ploopyvia_config.dragscroll_invert_h)){
-                        if(!ds_state.dragaction_alt){
-                            tap_code16(ploopyvia_config.dragscroll_dragact_a_left);
-                            dprintf("AL\n");
-                        }
-                        else{
-                            tap_code16(ploopyvia_config.dragscroll_dragact_b_left);
-                            dprintf("BL\n");
-                        }
-                    }
-                    else {
-                        if(!ds_state.dragaction_alt){
-                            tap_code16(ploopyvia_config.dragscroll_dragact_a_right);
-                            dprintf("AR\n");
-                        }
-                        else{
-                            tap_code16(ploopyvia_config.dragscroll_dragact_b_right);
-                            dprintf("BR\n");
-                        }
-                    }
-                }
-                better_dragscroll_resetacc();
-            }
-            #if defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
-                accumulated_h = (accumulated_h) % ((tmp_divisor_h) * BETTER_DRAGSCROLL_DRAGACTION_DIVISOR);
-                accumulated_v = (accumulated_v) % ((tmp_divisor_v) * BETTER_DRAGSCROLL_DRAGACTION_DIVISOR);
-            #else // defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
-                accumulated_h = (accumulated_h) % (BETTER_DRAGSCROLL_DIVISOR_H * BETTER_DRAGSCROLL_DRAGACTION_DIVISOR);
-                accumulated_v = (accumulated_v) % (BETTER_DRAGSCROLL_DIVISOR_V * BETTER_DRAGSCROLL_DRAGACTION_DIVISOR);
-            #endif // defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
             mouse_report.x = 0;
             mouse_report.y = 0;
         }

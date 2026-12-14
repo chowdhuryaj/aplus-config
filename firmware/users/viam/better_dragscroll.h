@@ -9,11 +9,6 @@
     #define BETTER_DRAGSCROLL_DIVISOR_V 4
 #endif
 
-#if !defined(BETTER_DRAGSCROLL_DRAGACTION_DIVISOR)
-    #define BETTER_DRAGSCROLL_DRAGACTION_DIVISOR 8
-#endif
-
-void better_dragscroll_toggle(bool pressed);
 void better_dragscroll_momentary(bool pressed);
 void better_dragscroll_set_toggled(bool enabled);
 #if defined(BETTER_DRAGSCROLL_SCRLK_ENABLE) || defined(BETTER_DRAGSCROLL_CAPLK_ENABLE) || defined(BETTER_DRAGSCROLL_NUMLK_ENABLE) || (defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS))
@@ -26,8 +21,6 @@ typedef struct {
     bool toggled; // A+: true only when enabled_bypress was toggled on (not held momentarily)
     bool sniper_a_enabled;
     bool sniper_b_enabled;
-    bool dragaction_enabled;
-    bool dragaction_alt;
 } dragscroll_state;
 
 dragscroll_state dragscroll_state_default = {
@@ -36,8 +29,6 @@ dragscroll_state dragscroll_state_default = {
     .toggled = 0,
     .sniper_a_enabled = 0,
     .sniper_b_enabled = 0,
-    .dragaction_enabled = 0,
-    .dragaction_alt = 0,
 };
 
 dragscroll_state ds_state;

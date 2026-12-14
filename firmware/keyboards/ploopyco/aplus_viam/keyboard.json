@@ -53,6 +53,16 @@
                 "NO_PIN",
                 "NO_PIN",
                 "NO_PIN"
+            ],
+            [
+                "NO_PIN",
+                "NO_PIN",
+                "NO_PIN",
+                "NO_PIN",
+                "NO_PIN",
+                "NO_PIN",
+                "NO_PIN",
+                "NO_PIN"
             ]
         ]
     },
@@ -264,6 +274,78 @@
                     "label": "Right knob down",
                     "x": 9,
                     "y": 1.5
+                },
+                {
+                    "matrix": [
+                        3,
+                        0
+                    ],
+                    "label": "Ball E",
+                    "x": 6,
+                    "y": 3
+                },
+                {
+                    "matrix": [
+                        3,
+                        1
+                    ],
+                    "label": "Ball SE",
+                    "x": 7,
+                    "y": 3
+                },
+                {
+                    "matrix": [
+                        3,
+                        2
+                    ],
+                    "label": "Ball S",
+                    "x": 8,
+                    "y": 3
+                },
+                {
+                    "matrix": [
+                        3,
+                        3
+                    ],
+                    "label": "Ball SW",
+                    "x": 9,
+                    "y": 3
+                },
+                {
+                    "matrix": [
+                        3,
+                        4
+                    ],
+                    "label": "Ball W",
+                    "x": 10,
+                    "y": 3
+                },
+                {
+                    "matrix": [
+                        3,
+                        5
+                    ],
+                    "label": "Ball NW",
+                    "x": 11,
+                    "y": 3
+                },
+                {
+                    "matrix": [
+                        3,
+                        6
+                    ],
+                    "label": "Ball N",
+                    "x": 12,
+                    "y": 3
+                },
+                {
+                    "matrix": [
+                        3,
+                        7
+                    ],
+                    "label": "Ball NE",
+                    "x": 13,
+                    "y": 3
                 }
             ]
         }
