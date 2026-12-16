@@ -105,6 +105,7 @@ const OS_KEYS = [[0x7E40, 'OS_COPY', 'Copy', 'Copy (Cmd/Ctrl)'], [0x7E41, 'OS_PA
   [0x7E5C, 'OS_SEL_LINE_L', 'Sel line ←', 'Select to line start (OS): Cmd+Shift+← on macOS, Shift+Home elsewhere'],
   [0x7E5D, 'OS_SEL_LINE_R', 'Sel line →', 'Select to line end (OS): Cmd+Shift+→ on macOS, Shift+End elsewhere'],];
 const DRAG_TD_KEY = [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle (any click exits and passes through), hold for momentary'];
+const SCROLL_MODE_KEY = [0x7E5E, 'AP_SCROLL_MODE', 'Scroll mode', 'Toggle smooth hi-res vs discrete notch scrolling on Windows/Linux (1 blink = discrete, 2 blinks = smooth)'];
 
 // One-click flick sets (custom firmware): matrix row 1, columns in this order. Unlisted directions get KC_NO.
 export const FLICK_DIRS = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
@@ -119,10 +120,25 @@ export const flickPreset = name => FLICK_DIRS.map(d => parseKeycode(FLICK_PRESET
 
 let byCode, byName;
 export const TD_COUNT = 16, COMBO_COUNT = 16, COMBO_GLOBAL = 255;
-export const KO_COUNT = 8, MBO_COUNT = 8, COLOUR_COUNT = 16, MBO_UNUSED = 255;
-// Left-hand mirror of row 0 (keymap.c hand_swap_config). An involution.
+export const HC_COUNT = 24, HOST_COUNT = 8, COLOUR_COUNT = 16, HC_UNUSED = 255;
+export const HC_MODES = [
+  { id: 1, name: 'Smart', label: 'Smart (Move-Unblock)', tip: 'Buffers click briefly; unblocks on ball roll (staying armed for mid-drag chords) or skips click if a chord fires.' },
+  { id: 0, name: 'Live', label: 'Live (Pass-Through)', tip: 'Sends press immediately (0 ms lag). Best for rapid clicking/dragging; stays armed for mid-drag chords.' },
+  { id: 2, name: 'Deferred', label: 'Deferred (Tap-on-Release)', tip: 'Holds press until release; skips click if a chord or ball action fires. Blocks dragging on this button.' },
+];
+export const HC_BALL_ACTIONS = [[0, 'Normal cursor'], [1, 'Drag scroll'], [2, 'Flick gestures']];
+export const HC_KNOB_NAMES = ['Knob L ↑', 'Knob L ↓', 'Knob R ↑', 'Knob R ↓'];
+export const packHostCfg = ({ mode = 0, liveRelease = false, ballAction = 0 } = {}) =>
+  (mode & 3) | (liveRelease ? 4 : 0) | ((ballAction & 3) << 3);
+export const unpackHostCfg = v => ({
+  mode: (v & 3) === 3 ? 0 : (v & 3),
+  liveRelease: !!(v & 4),
+  ballAction: ((v >> 3) & 3) === 3 ? 0 : ((v >> 3) & 3),
+});
+// Left-hand mirror of row 0 (keymap.c hand_swap_config) and knob dirs (bits 8..11). An involution.
 export const mirrorCol = c => [5, 4, 3, 2, 1, 0, 7, 6][c];
 export const mirrorMask = m => [0, 1, 2, 3, 4, 5, 6, 7].reduce((out, c) => m >> c & 1 ? out | 1 << mirrorCol(c) : out, 0);
+export const mirrorTriggerMask = m => mirrorMask(m & 0xFF) | [0, 1, 2, 3].reduce((out, k) => m >> (8 + k) & 1 ? out | 1 << (8 + (k ^ 2)) : out, 0);
 
 // Tap dance slot bookkeeping. `vals` is a Map or plain object of setting values by id.
 export const TD_FIELD_KEYS = ['tap', 'hold', 'dtap', 'taphold'];
@@ -132,24 +148,16 @@ export const OS_USER_FIRST = 0x7E40, OS_USER_LAST = 0x7E5D;
 export const isOsKeycode = code => code === 0x7E1E || code === 0x7E1F || (code >= OS_USER_FIRST && code <= OS_USER_LAST);
 // Match td_event in aplus_dynamic.c. TD(0) resolves directly to drag scroll.
 // Retired Ploopy slots, transparent keys and nested configurable dances have no action.
-export function tdSupports(code, version = 8) {
+export function tdSupports(code, version = 10) {
   if (!Number.isInteger(code) || code < 2 || code > 0xFFFF) return false;
   if (code < 0x2000 || [0x5200, 0x5220, 0x5260].includes(code & ~0x1F) || code === 0x7E1B || isOsKeycode(code)) return true;
   if (version < 8) return false;
   return code <= 0x52FF || (code >= 0x5600 && code <= 0x5700) ||
     (code >= 0x7700 && code <= 0x770F) || [0x7C00, 0x7C01, 0x7C03].includes(code) ||
     code === 0x7E00 || (code >= 0x7E07 && code <= 0x7E0A) ||
-    (code >= 0x7E0D && code <= 0x7E0F) || (code >= 0x7E1B && code <= 0x7E1D);
+    (code >= 0x7E0D && code <= 0x7E0F) || (code >= 0x7E1B && code <= 0x7E1D) ||
+    (version >= 10 && code === 0x7E5E);
 }
-// Matches aplus_dynamic.c ap_ko_process(): basic or modded keys, or ap_os_ko_ok() (OS-aware except app switching).
-export const koReplacementSupports = code => code > 1 && (code < 0x2000 || (isOsKeycode(code) && code !== 0x7E45 && code !== 0x7E46));
-// mods: 1 Ctrl, 2 Shift, 4 Alt, 8 GUI.
-export const KO_PRESETS = [
-  { name: 'Shift + Bksp → Del', mods: 2, trigger: 0x2A, replacement: 0x4C },
-  { name: 'Ctrl + Bksp → Bspc word (OS)', mods: 1, trigger: 0x2A, replacement: 0x7E51 },
-  { name: 'Shift + Vol + → Bright +', mods: 2, trigger: 0xA9, replacement: 0xBD },
-  { name: 'Shift + Vol − → Bright −', mods: 2, trigger: 0xAA, replacement: 0xBE },
-];
 const getter = vals => k => vals instanceof Map ? vals.get(k) : vals[k];
 export function tdRefCount(keymap, vals, i) {
   const code = 0x5701 + i;
@@ -157,7 +165,7 @@ export function tdRefCount(keymap, vals, i) {
   if (vals) {
     const get = getter(vals);
     for (let j = 0; j < COMBO_COUNT; j++) if (get(`id_ap_combo${j}_out`) === code) n++;
-    for (let j = 0; j < MBO_COUNT; j++) if (get(`id_ap_mbo${j}_out`) === code) n++;
+    for (let j = 0; j < HC_COUNT; j++) if (get(`id_ap_hc${j}_out`) === code) n++;
   }
   return n;
 }
@@ -185,7 +193,7 @@ export function useFirmware(custom = false, defs = []) {
   const isOs = k => k[1].startsWith('OS_');
   const tds = Array.from({ length: TD_COUNT }, (_, i) => [0x5701 + i, `TD(${i + 1})`, `Tap dance ${i + 1}`, `Tap dance ${i + 1}: set tap, hold, double tap and tap+hold`]);
   const extra = custom
-    ? [...entries('OS', [...own.filter(isOs), ...OS_KEYS]), ...entries('Ploopy', [...own.filter(k => !isOs(k)), DRAG_TD_KEY, ...tds])]
+    ? [...entries('OS', [...own.filter(isOs), ...OS_KEYS]), ...entries('Ploopy', [...own.filter(k => !isOs(k)), DRAG_TD_KEY, SCROLL_MODE_KEY, ...tds])]
     : entries('Ploopy', STOCK_PLOOPY);
   KEYS.splice(0, KEYS.length, ...BASE, ...extra, ...SPECIAL);
   byCode = new Map(KEYS.map(k => [k.code, k]));
@@ -490,6 +498,9 @@ export const decodeValue = (it, b) => valueSize(it) === 2 ? b[0] << 8 | b[1] : b
 
 // Every item of every menu, flattened. Item id = content[0].
 export const menuItems = menus => menus.flatMap(m => m.content.flatMap(s => s.content));
+export const menuEntries = menus => menus.flatMap(m => m.content.flatMap(s => s.content.map(it => ({
+  it, showIf: [m.showIf, s.showIf, it.showIf].filter(Boolean).map(e => `(${e})`).join(' && '),
+}))));
 
 export async function readItem(dev, it) {
   const [, ch, id, ...extra] = it.content; // [name, channel, value id, ...index bytes]
@@ -542,10 +553,13 @@ const legacyNames = new Map([['Ploopy Drag Scroll', 0x7E01], ['Better DragSc Mom
 const migrateAction = c => c >= 0x7E01 && c <= 0x7E03 ? 0x5700
   : c === 0x7E05 || c === 0x7E06 ? c + 0x40 : c >= 0x7E10 && c <= 0x7E1A ? null : c;
 
-// Saved settings -> [item, value] writes for this definition, skipping unchanged and unknown ids (plan.skipped).
+// Saved settings -> [item, value] writes for this definition, skipping unchanged, unknown and version-gated ids (plan.skipped).
 // Ids with several items (value width set by another setting) go last, through the item that shows once the rest is set.
 export function settingsPlan(menus, saved, vals) {
-  const items = menuItems(menus).filter(it => !isInfoOnly(it)), plan = [];
+  const hasVer = vals instanceof Map ? vals.has('id_ap_version') : 'id_ap_version' in vals;
+  const items = menuEntries(menus)
+    .filter(({ it, showIf: cond }) => !isInfoOnly(it) && (!hasVer || !/id_ap_version/.test(cond) || showIf(cond, vals)))
+    .map(({ it }) => it), plan = [];
   const of = id => items.filter(it => it.content[0] === id);
   saved = { ...saved };
   for (const id of Object.keys(saved)) {
@@ -599,17 +613,20 @@ export class FakeAPlus {
       set('0,0', 3); // plodah menus version
       set('0,28', 1); // drag scroll ends on click (config.h BETTER_DRAGSCROLL_END_ON_KEYPRESS)
       set('0,88', 3, 132); // 900 ms app switching delay
-      set('0,130', 9); // A+ firmware version
+      set('0,130', 10); // A+ firmware version
       set('0,132', 0); // orientation 0° (keymap.c eeconfig_init_aplus)
       set('0,133', 30); set('0,134', 15); set('0,135', 0); // drag scroll idle exit 30 s, armed flick 1.5 s, 8-way (ap_upgrade)
       set('0,136', 0); // layer idle exit off
       set('0,144', 0x3F); set('0,145', 1); set('0,146', 0, 200); set('0,147', 0, 120); set('0,148', 0); // lights, mirror, tap-hold
-      for (let i = 0; i < KO_COUNT; i++) set(`0,149,${i},3`, COMBO_GLOBAL);
-      for (let i = 0; i < MBO_COUNT; i++) { set(`0,150,${i},0`, MBO_UNUSED); set(`0,150,${i},2`, COMBO_GLOBAL); }
+      set('0,153', 6); set('0,154', 0, 0); // hc_move_thresh = 6, hc_unblock_ms = 0
+      set('0,152,0', 1); // BL defaults to Smart
+      for (let c = 1; c < HOST_COUNT; c++) set(`0,152,${c}`, 2); // others default to Deferred
+      for (let i = 0; i < HC_COUNT; i++) { set(`0,151,${i},0`, HC_UNUSED); set(`0,151,${i},2`, COMBO_GLOBAL); }
       set('0,138', 0, 255, 0, 0, 0); // gesture tester: no stroke yet
+      set('0,139', 45); // macOS discrete scroll pace (ms)
       [235, 236, 237, 238, 239, 240, 242, 243, 244, 245, 246].forEach(id => set('0,' + id, 1)); // every feature built in
       set('0,250', 1); set('0,251', 2); // PMW3360, RP2040
-      set('0,121', 4); set('0,123', 2); set('0,124', 1); set('0,125', 160 >> 8, 160 & 0xFF); set('0,126', 0, 240); set('0,129', 0, 40);
+      set('0,121', 4); set('0,123', 2); set('0,124', 1); set('0,125', 240 >> 8, 240 & 0xFF); set('0,126', 0, 240); set('0,129', 0, 40);
       set('0,142', 0, 50);
       for (let i = 0; i < TD_COUNT; i++) set(`0,140,${i},4`, 0, 200);
       for (let i = 0; i < COMBO_COUNT; i++) set(`0,141,${i},1`, COMBO_GLOBAL);
@@ -619,7 +636,7 @@ export class FakeAPlus {
       [6, 9, 12, 16, 24].forEach((d, i) => set(`0,31,${i}`, d)); // DPI presets x100
     }
     this.keymap = this.defaults();
-    this.macro = new Uint8Array(3907);
+    this.macro = new Uint8Array(custom ? 2883 : 3907);
     this.pressed = 0;
   }
   // Demo stroke for the gesture tester, as the firmware records it (keymap.c flick_record).
@@ -641,8 +658,8 @@ export class FakeAPlus {
       ...(i === 0 ? [0x7E1E, 0x7E41, 0x7E40, 0x7E42, 0x7E1F, 0x7E43, 0x00AE, 0x7E44, 0xD9, 0xDA, 0xDB, 0xDC, 0, 0, 0, 0]
         : i === 2 ? [...Array(8).fill(1), 0xAA, 0xA9, 0xAA, 0xA9, 0, 0, 0, 0] : Array(16).fill(1)), ...pri]); // control layer knobs: volume
   }
-  // Index bytes after the value id: tap dance / combo / override fields [slot, field], colours and DPI presets [slot].
-  static indexBytes(id) { return id === 140 || id === 141 || id === 149 || id === 150 ? 2 : id === 143 || id === 31 ? 1 : 0; }
+  // Index bytes after the value id: tap dance / combo / hold-chord fields [slot, field], host / colour / DPI [slot].
+  static indexBytes(id) { return id === 140 || id === 141 || id === 151 ? 2 : id === 143 || id === 152 || id === 31 ? 1 : 0; }
   // keymap byte n (as in 0x12/0x13): which layer, key index and half of the code
   at(n) { const per = this.keymap[0].length * 2; return [this.keymap[n / per | 0], n % per >> 1, !(n & 1)]; }
   async cmd(req) {

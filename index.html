@@ -42,6 +42,14 @@ main { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 20px
 .btn.combo-sel { border-color: var(--nav); box-shadow: 0 0 0 2px var(--nav) inset; background: color-mix(in srgb, var(--nav) 16%, var(--card2)); }
 .btn.hold { border-color: var(--lime); border-style: dashed; }
 .btn.combo-hov { border-color: var(--media); box-shadow: 0 0 0 2px var(--media) inset; }
+.btn.hc-armed::after { content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--nav); }
+.diag-hint { font-size: 12px; color: var(--muted); background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-top: 8px; }
+.diag-hint.pick { color: var(--fg); border-color: var(--nav); background: color-mix(in srgb, var(--nav) 12%, var(--card2)); }
+#device.hc-picking .btn:not(.hold):not(.combo-sel) { border-style: dashed; border-color: color-mix(in srgb, var(--nav) 65%, var(--line)); }
+#device.hc-picking .btn.hold { cursor: not-allowed; opacity: .78; }
+#device.hc-picking .btn.hold::before, #device.hc-picking .btn.combo-sel::before { position: absolute; top: 4px; left: 5px; font: 700 9px var(--mono); padding: 0 4px; border-radius: 4px; letter-spacing: .04em; }
+#device.hc-picking .btn.hold::before { content: 'HOLD'; background: var(--lime); color: var(--bg); }
+#device.hc-picking .btn.combo-sel::before { content: 'TRIG'; background: var(--nav); color: var(--bg); }
 body.picking .btn.sel { border-color: var(--line); box-shadow: none; } /* a Settings/Combo field is being edited, not this button */
 .btn.down { background: var(--lime); color: var(--bg); }
 .btn.down span { color: var(--bg); }
@@ -63,7 +71,7 @@ body.picking .btn.sel { border-color: var(--line); box-shadow: none; } /* a Sett
 .tdslot.empty strong { color: var(--muted); font-weight: 400; }
 .tdslot .x { position: absolute; top: 4px; right: 4px; border: 0; background: none; padding: 0 4px; font-size: 13px; color: var(--muted); line-height: 1.2; border-radius: 4px; }
 .tdslot .x:hover { color: var(--err); background: var(--card2); }
-.tdbar.combo-target { border-color: var(--nav); }
+.tdbar.combo-target { position: sticky; top: 8px; z-index: 4; border-color: var(--nav); box-shadow: 0 4px 14px #0004; }
 .tdbar.combo-target .tdslot.on { border-color: var(--nav); box-shadow: 0 0 0 1px var(--nav) inset; background: color-mix(in srgb, var(--nav) 12%, var(--card)); }
 .combo-banner { background: color-mix(in srgb, var(--nav) 16%, var(--card2)); border: 1px solid var(--nav); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .combo-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: var(--card2); display: flex; flex-direction: column; gap: 8px; }
@@ -73,9 +81,41 @@ body.picking .btn.sel { border-color: var(--line); box-shadow: none; } /* a Sett
 .cpill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); font-size: 12px; }
 .cpill small { color: var(--muted); font-size: 10px; }
 .cpill.hold-pill { border-style: dashed; border-color: var(--lime); cursor: pointer; }
-.ko-rule { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.ko-preview { font-family: var(--mono); font-size: 12px; font-weight: 600; }
-.picker-quick { background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+.hc-preview { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+.hc-hosts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+@media (max-width: 560px) { .hc-hosts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.hc-host { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--card2); text-align: left; }
+.hc-host:hover { border-color: var(--faint); }
+.hc-host.on { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime) inset; background: color-mix(in srgb, var(--lime) 10%, var(--card2)); }
+.hc-host-top { display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 4px; }
+.hc-host-top b { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-host-meta { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.hc-count { font: 10px var(--mono); padding: 1px 5px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--muted); flex-shrink: 0; }
+.hc-host.has .hc-count { border-color: var(--nav); color: var(--nav); }
+.hc-panel { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; background: var(--card2); display: flex; flex-direction: column; gap: 10px; }
+.hc-panel > .row { margin: 0; }
+.hc-seg { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; }
+.hc-seg button { border: 0; background: none; border-radius: 6px; padding: 4px 10px; font-size: 12px; color: var(--muted); }
+.hc-seg button.on { background: var(--lime); color: var(--bg); font-weight: 600; }
+.hc-knobs, .hc-btn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+@media (max-width: 560px) { .hc-knobs, .hc-btn-grid { grid-template-columns: 1fr; } }
+.hc-ktile, .hc-btile { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--card2); }
+.hc-ktile.on, .hc-btile.on { border-color: var(--nav); background: color-mix(in srgb, var(--nav) 10%, var(--card2)); }
+.hc-ktile.dis { opacity: .45; }
+.hc-kleft { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hc-kleft small { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-kacts, .hc-bacts { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.hc-steps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hc-step { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); }
+.hc-step.on { border-color: var(--nav); background: var(--nav); color: var(--bg); font-weight: 600; }
+.hc-step.done { border-color: var(--lime); color: var(--lime); }
+.hc-save-pill { font: 600 11px var(--body); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.hc-save-pill.saved { border-color: var(--lime); color: var(--lime); background: color-mix(in srgb, var(--lime) 10%, var(--card)); }
+.hc-save-pill.draft { border-color: var(--media); color: var(--media); background: color-mix(in srgb, var(--media) 10%, var(--card)); }
+.hc-saved-bar { background: color-mix(in srgb, var(--lime) 12%, var(--card2)); border: 1px solid var(--lime); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hc-warn { border: 1px solid var(--media); background: color-mix(in srgb, var(--media) 12%, var(--card2)); border-radius: 8px; padding: 7px 10px; font-size: 12px; }
+.hc-other { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.hc-other .lc-item { background: var(--card); }
 .scope-tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .scope-tag.global { border-color: var(--nav); color: var(--nav); }
 #layercombos { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
@@ -157,6 +197,7 @@ ol.steps > li { margin-bottom: 12px; }
   <section class="card">
     <nav class="tabs" id="layers"></nav>
     <div id="handnote" class="small muted hidden">Left-hand mode: diagram is mirrored to match the buttons under your fingers.</div>
+    <div id="diaghint" class="diag-hint hidden"></div>
     <div id="device"></div>
     <div id="virt" class="virt"></div>
     <div id="info">Pick a button, then pick what it does.</div>
@@ -166,7 +207,6 @@ ol.steps > li { margin-bottom: 12px; }
   <section class="card">
     <nav class="tabs" id="pages" style="margin-bottom:14px"></nav>
     <div id="picker" class="picker hidden" role="status"><span id="pickertext"></span><button id="pickercancel">Cancel</button></div>
-    <div id="pickerquick" class="picker-quick hidden"></div>
     <div id="tdbar" class="tdbar hidden"></div>
 
     <div data-page="Keys">
@@ -195,8 +235,8 @@ ol.steps > li { margin-bottom: 12px; }
       <div id="combobox"></div>
     </div>
 
-    <div data-page="Overrides" class="hidden">
-      <div id="overridebox"></div>
+    <div data-page="Hold-Chords" class="hidden">
+      <div id="hcbox"></div>
     </div>
 
     <div data-page="Macros" class="hidden">
@@ -218,7 +258,7 @@ ol.steps > li { margin-bottom: 12px; }
 
     <div data-page="Device" class="hidden">
       <h3>Backup</h3>
-      <p class="muted small">One JSON file with every layer, the macros and, on the custom firmware, every setting (tap dances, combos, overrides, colours, tap-hold, flick and timeout settings). It keeps VIA's save format, so VIA save files can be imported too (mouse and custom key names are accepted).</p>
+      <p class="muted small">One JSON file with every layer, the macros and, on the custom firmware, every setting (tap dances, combos, hold-chords, colours, tap-hold, flick and timeout settings). It keeps VIA's save format, so VIA save files can be imported too (mouse and custom key names are accepted).</p>
       <div class="row"><button id="export">Export full backup (.json)</button><button id="import">Import full backup (.json)</button><input type="file" id="file" accept=".json" class="hidden"></div>
       <div id="stockinfo">
       <h3>Settings stored on the A+</h3>
@@ -279,11 +319,11 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 let dev = null, pending = null, data = null, layer = 0, sel = 0, page = 'Keys', group = 'Letters';
-let def = null, vals = new Map(); // custom firmware: VIA definition and current setting values by id
+let def = null, itemMap = new Map(), vals = new Map(); // custom firmware: VIA definition, indexed items, and setting values by id
 let tdSlot = null, comboEdit = null; // inline TD slot, combo whose buttons are being picked
-let mboEdit = null; // { i, mode: 'hold' | 'triggers' }: mouse-button override step being picked on the diagram
-let editTarget = null; // { kind: 'combo' | 'mbo', i }: output the palette is assigning
-const koOpen = new Set(), mboOpen = new Set(); // override cards added but still empty
+let hcHost = 0, hcEdit = null, hcDraft = null, hcSaved = null; // Hold-Chords: selected host col, slot picking triggers, uncommitted draft, saved banner
+let editTarget = null; // { kind: 'combo' | 'hc', i }: output the palette is assigning
+const hcOpen = new Map(); // slot -> host col for newly added empty button Hold-Chords
 const BACKUP_KEY = 'aplus-backup-before-flash';
 const DIRS = ['East', 'South-East', 'South', 'South-West', 'West', 'North-West', 'North', 'North-East'];
 const ARROWS = '→↘↓↙←↖↑↗';
@@ -292,8 +332,9 @@ const KNOBS = ['Left knob up', 'Left knob down', 'Right knob up', 'Right knob do
 const selName = i => i < 8 ? btnName(i) : i < 16 ? 'Flick ' + DIRS[i - 8] : i < 24 ? KNOBS[i - 16] : 'Ball ' + DIRS[i - 24];
 const layerNames = () => v.layerNames(!!data?.custom);
 // Left-hand mode. The diagram always shows the physical trackball: keymap column c sits at posCol(c).
-// Combo / override mask bits follow keymap columns, or physical ones when mirroring is off (bitCol is its own inverse).
+// Combo / hold-chord mask bits follow keymap columns, or physical ones when mirroring is off (bitCol is its own inverse).
 const isV7 = () => !!data?.custom && vals.get('id_ap_version') >= 7;
+const isV10 = () => !!data?.custom && vals.get('id_ap_version') >= 10;
 const lh = () => !!data?.custom && vals.get('id_ap_left_handed') === 1;
 const posCol = c => lh() ? v.mirrorCol(c) : c;
 const bitCol = c => lh() && vals.get('id_ap_combo_mirror') === 0 ? v.mirrorCol(c) : c;
@@ -344,7 +385,7 @@ async function load(d, label) {
   try {
     const nd = await v.readDevice(d);
     if (pending !== d) return;
-    dev = d; data = nd; slot = null; tdSlot = null; comboEdit = null; mboEdit = null; editTarget = null; koOpen.clear(); mboOpen.clear(); sel = v.clampSel(sel, nd.rows); gesture = null;
+    dev = d; data = nd; slot = null; tdSlot = null; comboEdit = null; hcEdit = null; hcDraft = null; hcSaved = null; editTarget = null; hcOpen.clear(); sel = v.clampSel(sel, nd.rows); gesture = null;
     $('#macros').replaceChildren(); // the editor must show this device's macros
     await setupFirmware();
     if (pending !== d) return;
@@ -355,14 +396,21 @@ async function load(d, label) {
 }
 
 async function setupFirmware() {
-  def = null; vals = new Map();
+  def = null; itemMap = new Map(); vals = new Map();
   if (!data.custom) v.useFirmware(false);
   else {
     const alt = new URLSearchParams(location.search).get('def'); // same-origin relative paths only
     const url = alt && !alt.includes(':') && new URL(alt, location.href).origin === location.origin ? alt : './firmware/aplus-viam.json';
     try { def = await (await fetch(url)).json(); } catch {}
     v.useFirmware(true, def?.customKeycodes || []);
-    if (def?.menus) await readSettings();
+    if (def?.menus) {
+      for (const it of v.menuItems(def.menus)) {
+        const id = it.content[0];
+        if (!itemMap.has(id)) itemMap.set(id, []);
+        itemMap.get(id).push(it);
+      }
+      await readSettings();
+    }
   }
   buildSettings();
   if (!pageList().includes(page)) page = 'Keys';
@@ -372,9 +420,9 @@ async function setupFirmware() {
 async function readSettings() {
   const ver = findItem('id_ap_version');
   if (ver) try { vals.set('id_ap_version', await v.readItem(dev, ver)); } catch {}
-  for (const it of v.menuItems(def.menus)) {
+  for (const { it, showIf: cond } of v.menuEntries(def.menus)) {
     const id = it.content[0];
-    if (vals.has(id) || (it.showIf?.includes('>= 7') && !v.showIf(it.showIf, vals))) continue;
+    if (vals.has(id) || (/id_ap_version/.test(cond) && !v.showIf(cond, vals))) continue;
     status('Reading settings… ' + vals.size);
     try { vals.set(id, await v.readItem(dev, it)); } catch {}
   }
@@ -384,9 +432,9 @@ async function readSettings() {
 async function rereadShared() {
   for (const it of v.menuItems(def.menus)) if (sharedId(it) && v.showIf(it.showIf, vals)) try { vals.set(it.content[0], await v.readItem(dev, it)); } catch {}
 }
-const sharedId = it => v.menuItems(def.menus).filter(o => o.content[0] === it.content[0]).length > 1;
+const sharedId = it => (itemMap.get(it.content[0])?.length ?? 0) > 1;
 // A setting that picks which of those items shows (Show DPI as)
-const affectsShared = id => v.menuItems(def.menus).some(o => sharedId(o) && (o.showIf || '').includes(`{${id}}`));
+const affectsShared = id => [...itemMap.values()].some(list => list.length > 1 && list.some(o => (o.showIf || '').includes(`{${id}}`)));
 
 navigator.hid?.addEventListener('disconnect', e => {
   if (pending?.hid === e.device) pending = null;
@@ -395,8 +443,14 @@ navigator.hid?.addEventListener('disconnect', e => {
 
 // ---- Tap dance & physical-button combo helpers ----
 const TD_FIELDS = [['tap', 'Tap', 'T'], ['hold', 'Hold', 'H'], ['dtap', 'Double tap', '2×'], ['taphold', 'Tap+Hold', 'T+H']];
-const findItem = id => def?.menus ? v.menuItems(def.menus).find(it => it.content[0] === id) : null;
-const writeSetting = async (id, val) => { const it = findItem(id); if (!it) throw new Error(`Missing setting ${id}`); await v.writeItem(dev, it, val); vals.set(id, val); };
+const findItem = id => itemMap.get(id)?.[0] ?? null;
+const writeSeq = new Map();
+const writeSetting = async (id, val) => {
+  const it = findItem(id); if (!it) throw new Error(`Missing setting ${id}`);
+  const seq = (writeSeq.get(id) || 0) + 1; writeSeq.set(id, seq);
+  await v.writeItem(dev, it, val);
+  if (writeSeq.get(id) === seq) vals.set(id, val);
+};
 const tdIdx = v.tdIndex, tdSupports = code => v.tdSupports(code, vals.get('id_ap_version') || 0);
 const tdField = id => /^id_ap_td\d+_(tap|hold|dtap|taphold)$/.test(id);
 const tdVal = (i, f) => vals.get(`id_ap_td${i}_${f}`) || 0;
@@ -430,18 +484,53 @@ const comboOutText = code => tdIdx(code) >= 0 ? tdCompactText(tdIdx(code)) : v.l
 const comboOutTip = code => tdIdx(code) >= 0 ? `TD(${tdIdx(code) + 1}) — ${tdSummaryText(tdIdx(code))}` : v.labelOf(code);
 
 const btnList = mask => comboCols(mask).map(bitName).join(' + ');
-// What the palette, #tdbar and #info act on: a combo or mouse-button override output, or the selected keymap position.
-const outputTarget = (kind, i, name, desc, id) => ({ kind, idx: i, label: name, subLabel: desc, detail: `${name} › Sends`, infoPrefix: `${name} (${desc})`,
-  code: vals.get(id) || 0, canTd: true, setCode: async c => { await writeSetting(id, c); buildSettings(); } });
+const hc = (i, f) => vals.get(`id_ap_hc${i}_${f}`) ?? (f === 'hold' || f === 'layer' ? v.HC_UNUSED : 0);
+const hcHoldBtn = i => hcDraft?.i === i ? hcDraft.hold : hcOpen.has(i) ? hcOpen.get(i) : hc(i, 'hold');
+const hcTrigs = i => hcDraft?.i === i ? hcDraft.triggers : hc(i, 'triggers');
+const hcScope = i => hcDraft?.i === i ? hcDraft.layer : hc(i, 'layer');
+const kBitFromPhys = pk => lh() && vals.get('id_ap_combo_mirror') !== 0 ? (pk ^ 2) : pk;
+const physFromKBit = kb => lh() && vals.get('id_ap_combo_mirror') !== 0 ? (kb ^ 2) : kb;
+const kBitFromKeymap = i => lh() && vals.get('id_ap_combo_mirror') === 0 ? (i ^ 2) : i;
+const knobBitIdx = mask => [0, 1, 2, 3].find(k => mask & (1 << (8 + k))) ?? -1;
+const hcTrigText = mask => { const kb = knobBitIdx(mask); return kb >= 0 ? v.HC_KNOB_NAMES[physFromKBit(kb)] : btnList(mask & 0xFF); };
+const hcHostRaw = c => vals.get(`id_ap_hc_host${c}`) ?? (c === 0 ? 1 : 2);
+const hcHostCfg = c => v.unpackHostCfg(hcHostRaw(c));
+const hcUsed = i => hc(i, 'hold') < 8 || hc(i, 'triggers') || hc(i, 'out');
+const hcValid = i => hc(i, 'hold') < 8 && hc(i, 'triggers') && hc(i, 'out') > 1;
+const hcHostArmed = b => isV10() && (slots(v.HC_COUNT).some(i => hcValid(i) && hc(i, 'hold') === b) || (hcHostCfg(b).mode === 2 && hcHostCfg(b).ballAction > 0));
+// What the palette, #tdbar and #info act on: a combo or hold-chord output, or the selected keymap position.
+const outputTarget = (kind, i, name, desc, id, extra = {}) => ({ kind, idx: i, label: name, subLabel: desc, detail: `${name} › Sends`, infoPrefix: `${name} (${desc})`,
+  code: vals.get(id) || 0, canTd: true, setCode: async c => { await writeSetting(id, c); buildSettings(); }, ...extra });
 const comboTarget = i => outputTarget('combo', i, `Combo ${i + 1}`, btnList(comboMask(i)) || 'no buttons yet', `id_ap_combo${i}_out`);
-const mboTarget = i => outputTarget('mbo', i, `Override ${i + 1}`,
-  `Hold ${mbo(i, 'hold') < 8 ? bitName(mbo(i, 'hold')) : '?'} + ${btnList(mbo(i, 'triggers')) || '?'}`, `id_ap_mbo${i}_out`);
+const hcTarget = i => {
+  const hold = hcHoldBtn(i), mask = hcTrigs(i);
+  const desc = `Hold ${hold < 8 ? bitName(hold) : '?'} + ${hcTrigText(mask) || '?'}`;
+  return outputTarget('hc', i, `Hold-Chord ${i + 1}`, desc, `id_ap_hc${i}_out`, {
+    isDraft: hcDraft?.i === i,
+    setCode: async c => {
+      if (hcDraft?.i === i) {
+        const d = hcDraft;
+        await writeSetting(`id_ap_hc${i}_hold`, d.hold);
+        await writeSetting(`id_ap_hc${i}_triggers`, d.triggers);
+        await writeSetting(`id_ap_hc${i}_layer`, d.layer);
+        hcDraft = null;
+      } else if (hcOpen.has(i)) {
+        const h = hcOpen.get(i);
+        await writeSetting(`id_ap_hc${i}_hold`, h);
+        await writeSetting(`id_ap_hc${i}_layer`, v.COMBO_GLOBAL);
+        hcOpen.delete(i);
+      }
+      await writeSetting(`id_ap_hc${i}_out`, c);
+      buildSettings();
+    },
+  });
+};
 function keyTarget() {
   const l = layer, s = sel;
   return { kind: 'key', sel: s, label: selName(s), subLabel: `layer ${l}`, detail: `${selName(s)} on layer ${l}`, infoPrefix: `${selName(s)}, layer ${l}`,
     code: data?.keymap[l][s], canTd: s < 8, setCode: async c => { await v.writeKey(dev, l, s >> 3, s & 7, c); data.keymap[l][s] = c; } };
 }
-const currentTarget = () => editTarget && data?.custom && def?.menus ? (editTarget.kind === 'mbo' ? mboTarget : comboTarget)(editTarget.i) : keyTarget();
+const currentTarget = () => editTarget && data?.custom && def?.menus ? (editTarget.kind === 'hc' ? hcTarget : comboTarget)(editTarget.i) : keyTarget();
 
 // Render button cap: shows tap dance slots inline when assigned TD(1..16).
 function renderBtnCap(code, subLabel) {
@@ -462,21 +551,29 @@ const U = 62;
 function drawLayerTabs() {
   const dot = i => { const c = vals.get('id_ap_col' + i); return c == null ? '' : el('i', { className: 'dot', style: `background:${hsv2hex(c >> 8, c & 0xFF)}` }); };
   $('#layers').replaceChildren(...layerNames().map((n, i) =>
-    el('button', { className: i === layer ? 'on' : '', onclick: () => { layer = i; tdSlot = null; editTarget = null; draw(); } }, dot(i), `${i} ${n}`)));
+    el('button', { className: i === layer ? 'on' : '', onclick: () => { layer = i; tdSlot = null; editTarget = null; hcDraft = null; draw(); } }, dot(i), `${i} ${n}`)));
 }
 function draw() {
   drawLayerTabs();
   document.body.classList.toggle('picking', !!slot);
   $('#picker').classList.toggle('hidden', !slot);
   $('#pickertext').textContent = slot ? `Picking key for ${slot.label}` : '';
-  const cbEd = page === 'Combos' ? comboEdit : null, mboEd = page === 'Overrides' ? mboEdit : null;
+  const cbEd = page === 'Combos' ? comboEdit : null, hcEd = page === 'Hold-Chords' ? hcEdit : null;
   const aimed = PICKERS.includes(page) ? editTarget : null;
-  const highlightMask = mboEd ? mbo(mboEd.i, 'triggers') : cbEd != null ? comboMask(cbEd)
-    : !aimed ? 0 : aimed.kind === 'mbo' ? mbo(aimed.i, 'triggers') : comboMask(aimed.i);
-  const keySel = !editTarget && page !== 'Combos' && page !== 'Overrides';
-  const holdBit = mboEd ? mbo(mboEd.i, 'hold') : aimed?.kind === 'mbo' ? mbo(aimed.i, 'hold') : -1;
+  const highlightMask = hcEd != null ? hcTrigs(hcEd) : cbEd != null ? comboMask(cbEd)
+    : !aimed ? 0 : aimed.kind === 'hc' ? hcTrigs(aimed.i) : comboMask(aimed.i);
+  const keySel = !editTarget && page !== 'Combos' && page !== 'Hold-Chords';
+  const holdBit = hcEd != null ? hcHoldBtn(hcEd) : aimed?.kind === 'hc' ? hcHoldBtn(aimed.i) : page === 'Hold-Chords' && isV10() ? hcHost : -1;
   $('#handnote').classList.toggle('hidden', !lh());
+  const hintText = hcEd != null ? `Step 1: Click 1+ trigger buttons below (Hold button is dashed lime).`
+    : cbEd != null ? `Click 2+ buttons below to toggle them in Combo ${cbEd + 1}.`
+    : aimed?.kind === 'hc' ? `Step 2: Pick an action on the right for ${hcTarget(aimed.i).subLabel}.`
+    : page === 'Hold-Chords' && isV10() ? `Click any button below to switch the Hold button.` : '';
+  const dh = $('#diaghint');
+  dh.textContent = hintText;
+  dh.className = 'diag-hint' + (hcEd != null || cbEd != null || aimed?.kind === 'hc' ? ' pick' : '') + (hintText ? '' : ' hidden');
   const dv = $('#device');
+  dv.classList.toggle('hc-picking', hcEd != null || cbEd != null);
   dv.replaceChildren(
     el('div', { className: 'ball', style: `left:${1.75 * U}px;top:${2.2 * U}px;width:${1.25 * U - 6}px;height:${1.25 * U - 6}px` }),
     ...v.BUTTONS.map((_, c) => {
@@ -484,23 +581,24 @@ function draw() {
       const code = data?.keymap[layer][c], ti = data?.custom && def?.menus ? tdIdx(code) : -1;
       const inEdit = !!(highlightMask & (1 << bit));
       const isHold = bit === holdBit;
-      const cls = 'btn' + (isHold ? ' hold' : inEdit ? ' combo-sel' : c === sel && keySel ? ' sel' : '');
+      const cls = 'btn' + (isHold ? ' hold' : inEdit ? ' combo-sel' : c === sel && keySel ? ' sel' : '') + (hcHostArmed(bit) ? ' hc-armed' : '');
       const tip = code == null ? b.label : ti >= 0 ? `TD(${ti + 1}) — ${tdSummaryText(ti)}` : v.tipOf(code);
-      const pickTip = mboEd?.mode === 'hold' ? `Click to hold ${b.label} in override ${mboEd.i + 1}`
-        : mboEd ? (isHold ? `${b.label} is the hold button` : `Click to ${inEdit ? 'remove' : 'add'} ${b.label} in override ${mboEd.i + 1}`)
+      const pickTip = hcEd != null ? (isHold ? `${b.label} is the hold button` : `Click to ${inEdit ? 'remove' : 'add'} ${b.label} in Hold-Chord ${hcEd + 1}`)
+        : page === 'Hold-Chords' && isV10() ? `Click to view Hold-Chords while holding ${b.label}`
         : cbEd != null ? `Click to ${inEdit ? 'remove' : 'add'} ${b.label} in Combo ${cbEd + 1}` : null;
       return el('div', {
         className: cls, dataset: { col: posCol(c), bit },
         style: `left:${b.x * U}px;top:${b.y * U}px;width:${b.w * U - 6}px;height:${b.h * U - 6}px`,
         title: pickTip ?? tip,
         ...pressable(() => {
-          if (mboEd) return mboEd.mode === 'hold' ? setHold(mboEd.i, bit) : toggleTrigger(mboEd.i, bit);
+          if (hcEd != null) return toggleHcBtn(hcEd, bit);
+          if (page === 'Hold-Chords' && isV10()) { hcHost = bit; hcSaved = null; draw(); return; }
           if (cbEd != null) return toggleComboBtn(cbEd, bit);
-          sel = c; slot = null; tdSlot = null; editTarget = null; draw();
+          sel = c; slot = null; tdSlot = null; editTarget = null; hcDraft = null; draw();
         }),
       }, ...renderBtnCap(code, b.label));
     }));
-  drawVirtual();
+  drawVirtual(highlightMask);
   const tgt = currentTarget(), code = tgt.code, ti = data?.custom && def?.menus && tgt.canTd ? tdIdx(code) : -1;
   $('#info').textContent = code == null ? 'Connect the A+ or open the demo.'
     : ti >= 0 ? `${tgt.infoPrefix}: TD(${ti + 1}) — ${tdSummaryText(ti)}`
@@ -511,10 +609,9 @@ function draw() {
     el('button', { textContent: p, className: p === page ? 'on' : '', onclick: () => openPage(p) })));
   document.querySelectorAll('[data-page]').forEach(e => e.classList.toggle('hidden', e.dataset.page !== page));
   drawTdBar();
-  drawPickerQuick();
   drawKeys(); drawLayers();
   if (page === 'Combos') drawCombos();
-  if (page === 'Overrides') drawOverrides();
+  if (page === 'Hold-Chords') drawHoldChords();
   if (page === 'Macros') drawMacros();
   if (page === 'Test') drawGesture();
   if (page === 'Flash') checkHelper();
@@ -525,21 +622,29 @@ const PICKERS = ['Keys', 'Layers', 'Any']; // pages a Settings/Combo key field c
 const openPage = guard(async p => {
   const it = dev && data?.custom && findItem('id_ap_left_handed');
   if (it) vals.set(it.content[0], await v.readItem(dev, it));
-  page = p; if (!PICKERS.includes(p)) { slot = null; tdSlot = null; editTarget = null; }
+  page = p; hcSaved = null; if (!PICKERS.includes(p)) { slot = null; tdSlot = null; editTarget = null; hcDraft = null; }
   draw();
 });
 
 // Test & Combos tabs only on custom firmware
-const pageList = () => ['Keys', 'Layers', ...data?.custom ? ['Combos'] : [], ...isV7() ? ['Overrides'] : [], 'Macros', 'Any', ...data?.custom ? ['Test'] : [], 'Device', ...data?.custom ? ['Settings'] : [], 'Flash'];
+const pageList = () => ['Keys', 'Layers', ...data?.custom ? ['Combos'] : [], ...isV7() ? ['Hold-Chords'] : [], 'Macros', 'Any', ...data?.custom ? ['Test'] : [], 'Device', ...data?.custom ? ['Settings'] : [], 'Flash'];
 const groupList = () => [...new Set(v.KEYS.map(k => k.group)), 'Macros'];
 
 // Firmware-fired keys: flick compass (row 1), knob ticks (row 2), and primary ball gestures (row 3, layers 1-7).
-function drawVirtual() {
+function drawVirtual(highlightMask = 0) {
   const vk = (i, arrow, title) => {
     const code = data.keymap[layer][i], ti = def?.menus ? tdIdx(code) : -1;
-    const tip = ti >= 0 ? `${title}: TD(${ti + 1}) — ${tdSummaryText(ti)}` : `${title}: ${v.tipOf(code)}`;
+    const isKnob = i >= 16 && i < 20, kb = isKnob ? kBitFromKeymap(i - 16) : -1;
+    const hcPickingKnob = page === 'Hold-Chords' && hcEdit != null && isKnob;
+    const inEdit = isKnob && !!(highlightMask & (1 << (8 + kb)));
+    const tip = hcPickingKnob ? `Click to trigger ${title} in Hold-Chord ${hcEdit + 1}`
+      : ti >= 0 ? `${title}: TD(${ti + 1}) — ${tdSummaryText(ti)}` : `${title}: ${v.tipOf(code)}`;
     const lbl = ti >= 0 ? (tdSlots(ti).filter(s => s.code).map(s => v.labelOf(s.code)).slice(0, 2).join('/') || `TD${ti + 1}`) : v.labelOf(code);
-    return el('div', { className: 'btn vk' + (i === sel && editTarget == null && page !== 'Combos' && page !== 'Overrides' ? ' sel' : ''), title: tip, ...pressable(() => { sel = i; slot = null; tdSlot = null; editTarget = null; draw(); }) },
+    return el('div', { className: 'btn vk' + (inEdit ? ' combo-sel' : i === sel && editTarget == null && page !== 'Combos' && page !== 'Hold-Chords' ? ' sel' : ''),
+      title: tip, ...pressable(() => {
+        if (hcPickingKnob) return setHcKnobTrigger(hcEdit, kb);
+        sel = i; slot = null; tdSlot = null; editTarget = null; hcDraft = null; draw();
+      }) },
       el('span', { textContent: arrow }), el('b', { textContent: lbl }));
   };
   if (!data?.custom) return $('#virt').replaceChildren();
@@ -690,7 +795,7 @@ const singleKeyButton = (tgt, ti) => el('button', { className: 'small', title: '
 function renderTdGrid({ tgt, ti, activeField, emptyTapLabel }) {
   return el('div', { className: 'tdgrid' }, ...TD_FIELDS.map(([f, name]) => {
     const val = ti >= 0 ? tdVal(ti, f) : (f === 'tap' ? (tgt.code || 0) : 0);
-    const clear = !val ? null : ti >= 0 ? () => clearTdSlot(ti, f) : f === 'tap' && tgt.kind !== 'key' ? () => (tgt.kind === 'mbo' ? clearMboOut : clearComboOut)(tgt.idx) : null;
+    const clear = !val ? null : ti >= 0 ? () => clearTdSlot(ti, f) : f === 'tap' && tgt.kind !== 'key' ? () => (tgt.kind === 'hc' ? clearHcOut : clearComboOut)(tgt.idx) : null;
     return el('button', {
       type: 'button',
       className: 'tdslot' + (activeField === f ? ' on' : '') + (val ? '' : ' empty'),
@@ -710,22 +815,61 @@ function drawTdBar() {
   bar.classList.toggle('hidden', !show);
   bar.classList.toggle('combo-target', show && tgt.kind !== 'key');
   if (!show) return;
-  const ti = tdIdx(tgt.code);
-  const headLeft = el('div', { className: 'row' },
-    el('b', { textContent: tgt.label + (tgt.kind !== 'key' ? ` (${tgt.subLabel})` : '') + (ti >= 0 ? ` · TD(${ti + 1})` : '') }),
-    el('span', { className: 'muted small', textContent: ti >= 0 ? 'Pick a slot, then click a key below' : 'Click Hold / Double tap / Tap+Hold to make this a tap dance' }));
-  const headRight = el('div', { className: 'row' },
-    ...(tgt.kind !== 'key' ? [el('button', { className: 'small', textContent: tgt.kind === 'mbo' ? '← Overrides' : '← Combos', onclick: () => openPage(tgt.kind === 'mbo' ? 'Overrides' : 'Combos') })] : []),
-    el('span', { className: 'badge', textContent: `${tdUsedCount()} / ${v.TD_COUNT} TD` }),
-    ...(ti >= 0 ? [renderTdTermSlider(ti), singleKeyButton(tgt, ti)] : []));
-  bar.replaceChildren(el('div', { className: 'tdbar-head' }, headLeft, headRight),
+  const ti = tdIdx(tgt.code), isHc = tgt.kind === 'hc';
+  const cancelTarget = () => {
+    const back = isHc ? 'Hold-Chords' : 'Combos';
+    hcDraft = null; editTarget = null; tdSlot = null; page = back;
+    draw(); status('Cancelled — nothing saved.');
+  };
+  const hcBtnCount = () => {
+    const b = bitCol(sel);
+    return slots(v.HC_COUNT).filter(i => hcValid(i) && hc(i, 'hold') === b).length + (hcHostCfg(b).mode === 2 && hcHostCfg(b).ballAction > 0 ? 1 : 0);
+  };
+  let headLeft, headRight, subHint;
+  if (tgt.kind === 'key') {
+    const b = bitCol(sel), cnt = isV10() && sel < 8 ? hcBtnCount() : 0;
+    headLeft = el('div', { className: 'row' },
+      el('b', { textContent: tgt.label + (ti >= 0 ? ` · TD(${ti + 1})` : '') }),
+      el('span', { className: 'muted small', textContent: ti >= 0 ? 'Pick a slot, then click a key below' : 'Click Hold / Double tap / Tap+Hold to make this a tap dance' }));
+    headRight = el('div', { className: 'row' },
+      ...(isV10() && sel < 8 ? [el('button', { className: 'small', title: `Configure Hold-Chords while holding ${bitName(b)}`,
+        textContent: cnt ? `Hold-Chords (${cnt}) →` : '+ Hold-Chords',
+        onclick: () => { hcHost = b; hcEdit = null; editTarget = null; tdSlot = null; hcDraft = null; hcSaved = null; page = 'Hold-Chords'; draw(); } })] : []),
+      el('span', { className: 'badge', textContent: `${tdUsedCount()} / ${v.TD_COUNT} TD` }),
+      ...(ti >= 0 ? [renderTdTermSlider(ti), singleKeyButton(tgt, ti)] : []));
+  } else {
+    const hasOut = tgt.code > 1;
+    const stepText = isHc ? (tgt.isDraft || !hasOut ? 'Step 2 of 2 · Pick action' : 'Editing action') : tgt.label;
+    const statusPill = tgt.isDraft ? el('span', { className: 'hc-save-pill draft', textContent: 'Unsaved — click a key below' })
+      : hasOut ? el('span', { className: 'hc-save-pill saved', textContent: '✓ Saved to A+' })
+      : el('span', { className: 'hc-save-pill draft', textContent: 'No action yet' });
+    const exitBtn = tgt.isDraft
+      ? el('button', { className: 'small', textContent: 'Cancel', onclick: cancelTarget })
+      : el('button', { className: hasOut ? 'primary small' : 'small',
+          textContent: hasOut ? `✓ Done — Back to ${isHc ? 'Hold-Chords' : 'Combos'}` : `← Back to ${isHc ? 'Hold-Chords' : 'Combos'}`,
+          onclick: () => openPage(isHc ? 'Hold-Chords' : 'Combos') });
+    headLeft = el('div', { className: 'row' },
+      el('span', { className: 'hc-step on', textContent: stepText }),
+      el('b', { textContent: `${tgt.subLabel} → ${hasOut ? comboOutText(tgt.code) : '(pick key below)'}` }),
+      statusPill);
+    headRight = el('div', { className: 'row' },
+      exitBtn,
+      el('span', { className: 'badge', textContent: `${tdUsedCount()} / ${v.TD_COUNT} TD` }),
+      ...(ti >= 0 ? [renderTdTermSlider(ti), singleKeyButton(tgt, ti)] : []));
+    subHint = ti < 0 ? el('div', { className: 'muted small', style: 'margin-bottom:6px',
+      textContent: isHc
+        ? 'Click any key below to save & return, or click Hold / Double tap / Tap+Hold to create a tap dance.'
+        : 'Click any key below to assign Tap, or click Hold / Double tap / Tap+Hold for a tap dance.' }) : '';
+  }
+  bar.replaceChildren(el('div', { className: 'tdbar-head' }, headLeft, headRight), subHint || '',
     renderTdGrid({ tgt, ti, activeField: ti >= 0 ? (tdSlot || 'tap') : 'tap', emptyTapLabel: tgt.kind !== 'key' ? 'Pick key…' : 'None' }));
 }
 
-// Point the palette at this target (a combo or override moves to a page that has the palette).
+// Point the palette at this target (a combo or hold-chord moves to a page that has the palette).
 function aimAt(tgt) {
   if (tgt.kind === 'key') return;
-  editTarget = { kind: tgt.kind, i: tgt.idx }; comboEdit = null; mboEdit = null;
+  if (hcDraft && (tgt.kind !== 'hc' || tgt.idx !== hcDraft.i)) hcDraft = null;
+  editTarget = { kind: tgt.kind, i: tgt.idx }; comboEdit = null; hcEdit = null;
   if (!PICKERS.includes(page)) page = 'Keys';
 }
 const activateTdSlotFor = guard(async (tgt, field) => {
@@ -790,10 +934,12 @@ function activeItem(kind, i, { mask, l, out, head, title, editing }) {
     title: `${title} → ${comboOutTip(out)}`,
     ...hovers(mask),
     onclick: () => {
-      slot = null; tdSlot = null;
+      slot = null; tdSlot = null; hcDraft = null;
       if (PICKERS.includes(page)) editTarget = { kind, i };
-      else if (kind === 'mbo') { editTarget = null; page = 'Overrides'; mboEdit = { i, mode: 'triggers' }; }
-      else { editTarget = null; page = 'Combos'; comboEdit = i; }
+      else if (kind === 'hc') {
+        editTarget = null; page = 'Hold-Chords'; hcHost = hc(i, 'hold');
+        hcEdit = knobBitIdx(hc(i, 'triggers')) >= 0 ? null : i;
+      } else { editTarget = null; page = 'Combos'; comboEdit = i; }
       draw();
     },
   },
@@ -805,19 +951,34 @@ function drawLayerCombos() {
   if (!data?.custom || !def?.menus) return box.replaceChildren();
   const here = l => l === v.COMBO_GLOBAL || l === layer;
   const combos = slots(v.COMBO_COUNT).filter(i => comboValid(i) && here(comboLayer(i)));
-  const mbos = isV7() ? slots(v.MBO_COUNT).filter(i => mboValid(i) && here(mbo(i, 'layer'))) : [];
+  const hcs = isV10() ? slots(v.HC_COUNT).filter(i => hcValid(i) && here(hc(i, 'layer'))) : [];
+  const ballHosts = isV10() ? slots(v.HOST_COUNT).filter(c => hcHostCfg(c).mode === 2 && hcHostCfg(c).ballAction > 0) : [];
   const section = (title, items) => items.length ? [el('h3', { textContent: `${title} on layer ${layer}` }), ...items] : [];
   box.replaceChildren(
     ...section('Combos', combos.map(i => activeItem('combo', i, {
       mask: comboMask(i), l: comboLayer(i), out: comboOut(i), head: btnList(comboMask(i)),
       title: comboCols(comboMask(i)).map(c => comboBtnText(c, layer)).join(' + '), editing: page === 'Combos' && comboEdit === i }))),
-    ...section('Overrides', mbos.map(i => {
-      const hold = mbo(i, 'hold'), mask = mbo(i, 'triggers');
-      return activeItem('mbo', i, {
-        mask: mask | 1 << hold, l: mbo(i, 'layer'), out: mbo(i, 'out'), head: `Hold ${bitName(hold)} + ${btnList(mask)}`,
-        title: `Hold ${comboBtnText(hold, layer)} + ${comboCols(mask).map(c => comboBtnText(c, layer)).join(' + ')}`,
-        editing: page === 'Overrides' && mboEdit?.i === i });
-    })));
+    ...section('Hold-Chords', [
+      ...hcs.map(i => {
+        const hold = hc(i, 'hold'), mask = hc(i, 'triggers'), kb = knobBitIdx(mask);
+        const trig = kb >= 0 ? v.HC_KNOB_NAMES[physFromKBit(kb)] : comboCols(mask & 0xFF).map(c => comboBtnText(c, layer)).join(' + ');
+        return activeItem('hc', i, {
+          mask: (mask & 0xFF) | (1 << hold), l: hc(i, 'layer'), out: hc(i, 'out'),
+          head: `Hold ${bitName(hold)} + ${hcTrigText(mask)}`,
+          title: `Hold ${comboBtnText(hold, layer)} + ${trig}`,
+          editing: page === 'Hold-Chords' && hcEdit === i });
+      }),
+      ...ballHosts.map(c => {
+        const ba = v.HC_BALL_ACTIONS.find(a => a[0] === hcHostCfg(c).ballAction)?.[1] || '';
+        return el('div', {
+          className: 'lc-item' + (page === 'Hold-Chords' && hcHost === c && hcEdit == null ? ' sel' : ''),
+          title: `Hold ${comboBtnText(c, layer)} + move ball → ${ba}`,
+          ...hovers(1 << c),
+          onclick: () => { slot = null; tdSlot = null; hcDraft = null; editTarget = null; page = 'Hold-Chords'; hcHost = c; hcEdit = null; draw(); },
+        }, el('span', {}, el('b', { textContent: `Hold ${bitName(c)} + Ball` }), ' → ', ba),
+          el('span', { className: 'scope-tag global', textContent: 'Deferred' }));
+      }),
+    ]));
 }
 
 function drawCombos() {
@@ -894,8 +1055,9 @@ const newCombo = guard(async () => {
 
 const toggleComboBtn = guard(async (i, col) => {
   if (!dev) return status('Connect the A+ first.', true);
-  const next = comboMask(i) ^ (1 << col);
-  await writeSetting(`id_ap_combo${i}_mask`, next);
+  const id = `id_ap_combo${i}_mask`, prev = vals.get(id) || 0, next = prev ^ (1 << col);
+  vals.set(id, next);
+  try { await writeSetting(id, next); } catch (e) { if (vals.get(id) === next) vals.set(id, prev); throw e; }
   buildSettings(); draw();
   const cols = comboCols(next);
   status(`Combo ${i + 1} buttons: ${cols.length ? cols.map(bitName).join(' + ') : '(none)'}`);
@@ -914,215 +1076,341 @@ const deleteCombo = guard(async i => {
   status(`Deleted Combo ${i + 1}` + (freed ? `, freed TD(${prevTd + 1})` : ''));
 });
 
-// ---- Overrides tab: mouse-button overrides and key overrides (FW v7) ----
-const mbo = (i, f) => vals.get(`id_ap_mbo${i}_${f}`) ?? (f === 'hold' || f === 'layer' ? v.MBO_UNUSED : 0);
-const ko = (i, f) => vals.get(`id_ap_ko${i}_${f}`) ?? (f === 'layer' ? v.COMBO_GLOBAL : 0);
+// ---- Hold-Chords tab: button-centric host modes, knob triggers, button chords & Deferred ball actions ----
 const slots = n => Array.from({ length: n }, (_, i) => i);
-const mboUsed = i => mbo(i, 'hold') < 8 || mbo(i, 'triggers') || mbo(i, 'out');
-const koUsed = i => ko(i, 'trigger') || ko(i, 'replacement') || ko(i, 'mods');
-// Matches aplus_dynamic.c kc_plain(): a key override can only send a basic or modded key.
-const mboValid = i => mbo(i, 'hold') < 8 && mbo(i, 'triggers') && mbo(i, 'out');
 const scopesOverlap = (a, b) => a === b || a === v.COMBO_GLOBAL || b === v.COMBO_GLOBAL;
 const saveSetting = async (id, val, note) => { await writeSetting(id, val); buildSettings(); draw(); status(note); };
-// Keycodes the A+ can currently produce on this scope: keys, combo and override outputs, and their tap dance fields.
-function mappedKeysOnAPlus(scope) {
-  if (!data) return [];
-  const all = scope === v.COMBO_GLOBAL;
-  const codes = (all ? data.keymap : [...new Set([scope, 0])].map(l => data.keymap[l] || []))
-    .flatMap(km => km.filter((c, idx) => !(idx >= 16 && idx < 24 && c >= 0xD9 && c <= 0xDC))); // wheel keys on knobs bypass key processing
-  const inScope = l => all || scopesOverlap(l, scope) || l === 0;
-  codes.push(...slots(v.COMBO_COUNT).filter(i => comboValid(i) && inScope(comboLayer(i))).map(comboOut));
-  codes.push(...slots(v.MBO_COUNT).filter(i => mboValid(i) && inScope(mbo(i, 'layer'))).map(i => mbo(i, 'out')));
-  for (const ti of codes.map(tdIdx).filter(ti => ti >= 0)) codes.push(...tdSlots(ti).map(s => s.code));
-  return [...new Set(codes)].filter(c => c > 1 && !(c >= 0x5700 && c <= 0x5700 + v.TD_COUNT) && !(c >= 0xE0 && c <= 0xE7));
-}
-function drawPickerQuick() {
-  const box = $('#pickerquick');
-  const keys = slot?.mappedKeys && data?.keymap ? mappedKeysOnAPlus(slot.scopeLayer) : [];
-  box.classList.toggle('hidden', !keys.length);
-  box.replaceChildren(...keys.length ? [el('span', { className: 'small muted', textContent: 'Keys on your A+:' }),
-    el('div', { className: 'keys', style: 'margin:0' }, ...keys.map(c => el('button', { textContent: v.labelOf(c), title: v.tipOf(c), onclick: () => assign(c) })))] : []);
-}
-function keyField(id, label, pick = {}) {
-  const code = vals.get(id) || 0, clear = guard(() => saveSetting(id, 0, `Cleared ${label}`));
-  return el('span', { className: 'kfield' },
-    el('button', { className: 'keyslot' + (code ? '' : ' empty'), textContent: code ? v.labelOf(code) : 'Pick key…', ariaLabel: label,
-      onclick: () => startPick(findItem(id), label, 'Overrides', pick),
-      oncontextmenu: e => { e.preventDefault(); if (code) clear(); } }),
-    code ? el('button', { className: 'kclear', textContent: '×', title: 'Clear', ariaLabel: 'Clear ' + label, onclick: clear }) : '');
-}
+const hcUsedCount = () => slots(v.HC_COUNT).filter(i => hcUsed(i) || hcOpen.has(i)).length;
+const hcNextFree = () => slots(v.HC_COUNT).find(i => !hcUsed(i) && !hcOpen.has(i)) ?? -1;
+const hcClash = i => {
+  const hold = hcHoldBtn(i), trig = hcTrigs(i), cl = hcScope(i);
+  if (hold >= 8 || !trig) return [];
+  return slots(v.HC_COUNT).filter(j => j !== i && hcUsed(j) && hc(j, 'hold') === hold && hc(j, 'triggers') === trig && scopesOverlap(hc(j, 'layer'), cl));
+};
 const delButton = (title, onclick) => el('button', { className: 'danger small', title, ariaLabel: title, textContent: '×', onclick });
 const mutedText = textContent => el('span', { className: 'muted small', textContent });
 const errText = textContent => el('span', { className: 'err small', textContent });
 
-function mboInputs(i) {
-  const hold = mbo(i, 'hold'), scope = mbo(i, 'layer'), l = scope === v.COMBO_GLOBAL ? layer : scope;
-  const triggers = comboCols(mbo(i, 'triggers')).map(b => comboBtnText(b, l));
-  return `Hold ${hold < 8 ? comboBtnText(hold, l) : '…'}, press ${triggers.join(' + ') || '…'}`;
+const cancelHcEdit = () => {
+  if (hcEdit != null && hcOpen.has(hcEdit)) hcOpen.delete(hcEdit);
+  hcEdit = null;
+  draw();
+};
+
+function hcSavedBanner() {
+  if (!hcSaved) return '';
+  const { i, text } = hcSaved;
+  return el('div', { className: 'hc-saved-bar' },
+    el('span', {}, el('b', { textContent: '✓ Saved to A+: ' }), text),
+    el('div', { className: 'row', style: 'margin:0;gap:6px' },
+      el('button', { className: 'small', textContent: 'Edit / Tap dance', onclick: () => { hcSaved = null; activateTdSlotFor(hcTarget(i), 'tap'); } }),
+      delButton('Dismiss', () => { hcSaved = null; draw(); })));
 }
-function mboOutputButton(i) {
-  const tgt = mboTarget(i), dance = tdIdx(tgt.code) >= 0;
-  return el('button', { className: tgt.code ? 'small' : 'primary small',
-    textContent: dance ? 'Edit tap dance' : tgt.code ? 'Change replacement' : 'Choose replacement',
-    onclick: () => {
-      if (dance) return activateTdSlotFor(tgt, 'tap');
-      mboEdit = null;
-      startPick(findItem(`id_ap_mbo${i}_out`), `${tgt.label} · ${mboInputs(i)} → replacement`, 'Overrides');
-    } });
-}
-function mboBanner() {
-  if (!mboEdit) return '';
-  const { i, mode } = mboEdit, hold = mbo(i, 'hold'), mask = mbo(i, 'triggers');
-  const ready = mode === 'triggers' && hold < 8 && mask;
-  const btn = (textContent, m) => el('button', { className: 'small', textContent, onclick: () => { mboEdit = m && { i, mode: m }; draw(); } });
+
+function hcBanner() {
+  if (hcEdit == null) return '';
+  const i = hcEdit, hold = hcHoldBtn(i), mask = hcTrigs(i), out = hc(i, 'out');
+  const nextStep = () => { hcEdit = null; activateTdSlotFor(hcTarget(i), 'tap'); };
   return el('div', { className: 'combo-banner' },
-    el('span', {}, el('b', { textContent: `Override ${i + 1} · Step ${mode === 'hold' ? 1 : ready ? 3 : 2} of 3 · ` }),
-      mode === 'hold' ? 'Click the button you’ll hold down.'
-        : ready ? `${mboInputs(i)} → ${mbo(i, 'out') ? comboOutText(mbo(i, 'out')) : 'No replacement yet'}. Click more buttons to change the chord.`
-        : `Click the button to replace while holding ${hold < 8 ? bitName(hold) : 'the hold button'}.`),
-    el('div', { className: 'row', style: 'gap:6px' },
-      mode === 'hold' ? (hold < 8 ? btn('Next: Pick triggers', 'triggers') : '') : btn('Change hold', 'hold'),
-      ready ? mboOutputButton(i) : '',
-      btn(mboValid(i) ? 'Done' : 'Close', null)));
+    el('div', { style: 'display:flex;flex-direction:column;gap:6px' },
+      el('div', { className: 'hc-steps' },
+        el('span', { className: 'hc-step on', textContent: '1. Pick trigger(s)' }),
+        mutedText('→'),
+        el('span', { className: 'hc-step', textContent: '2. Choose action' }),
+        mutedText('→'),
+        el('span', { className: 'hc-step' + (out > 1 ? ' done' : ''), textContent: '3. Saved' })),
+      el('span', {},
+        el('strong', { textContent: `Hold ${bitName(hold)} + ${hcTrigText(mask) || '(click trigger buttons on trackball left)'}` }),
+        mask ? ` · Changes save on click.` : '')),
+    el('div', { className: 'row', style: 'margin:0;gap:6px' },
+      el('button', { className: 'primary small', textContent: 'Next: Choose action →', disabled: !mask, onclick: nextStep }),
+      ...(mask && out > 1 ? [el('button', { className: 'small', textContent: '✓ Done', onclick: () => { hcEdit = null; draw(); } })] : []),
+      el('button', { className: 'small', textContent: 'Cancel', onclick: cancelHcEdit })));
 }
-function mboCard(i) {
-  const hold = mbo(i, 'hold'), mask = mbo(i, 'triggers'), cl = mbo(i, 'layer'), name = `Override ${i + 1}`;
-  const refLayer = cl === v.COMBO_GLOBAL ? layer : cl, tgt = mboTarget(i), ti = tdIdx(tgt.code);
-  const clash = !mask || hold >= 8 ? [] : slots(v.MBO_COUNT).filter(j => j !== i && mbo(j, 'hold') === hold && mbo(j, 'triggers') === mask && scopesOverlap(mbo(j, 'layer'), cl));
-  const pickBtn = (mode, text) => {
-    const on = mboEdit?.i === i && mboEdit.mode === mode;
-    return el('button', { className: on ? 'primary small' : 'small', textContent: text, onclick: () => { mboEdit = on ? null : { i, mode }; draw(); } });
-  };
-  return el('div', { className: 'combo-card' + (mboEdit?.i === i ? ' editing' : ''), ...hovers(mask | (hold < 8 ? 1 << hold : 0)) },
+
+function hcOutputButton(i) {
+  const tgt = hcTarget(i), dance = tdIdx(tgt.code) >= 0;
+  const pickMore = hcEdit === i && hcTrigs(i) && !tgt.code;
+  return el('button', { className: !tgt.code || pickMore ? 'primary small' : 'small',
+    textContent: dance ? 'Edit tap dance' : tgt.code ? 'Change action' : pickMore ? 'Next: Choose action →' : 'Choose action',
+    onclick: () => activateTdSlotFor(tgt, 'tap') });
+}
+
+function hcCard(i) {
+  const hold = hcHoldBtn(i), mask = hcTrigs(i), cl = hcScope(i), kb = knobBitIdx(mask);
+  const refLayer = cl === v.COMBO_GLOBAL ? layer : cl, tgt = hcTarget(i), ti = tdIdx(tgt.code);
+  const clash = hcClash(i), isEd = hcEdit === i;
+  const trigPills = kb >= 0
+    ? [el('span', { className: 'cpill' }, el('b', { textContent: v.HC_KNOB_NAMES[physFromKBit(kb)] }))]
+    : comboCols(mask & 0xFF).map(b => btnPill(b, refLayer));
+  return el('div', { className: 'combo-card' + (isEd ? ' editing' : ''), ...hovers((mask & 0xFF) | (hold < 8 ? 1 << hold : 0)) },
     el('div', { className: 'row' },
       el('div', { className: 'combo-keys' },
         el('strong', { className: 'small muted', textContent: `#${i + 1}` }),
-        el('button', { type: 'button', className: 'cpill hold-pill', title: 'Pick the hold button on the diagram', onclick: () => { mboEdit = { i, mode: 'hold' }; draw(); } },
-          ...hold < 8 ? ['Hold ', el('b', { textContent: bitName(hold) }), el('small', { textContent: keyText(hold, refLayer) })] : ['Pick hold…']),
+        el('span', { className: 'cpill hold-pill', style: 'cursor:default' }, 'Hold ', el('b', { textContent: bitName(hold) })),
         mutedText('+'),
-        ...comboCols(mask).map(b => btnPill(b, refLayer)),
-        hold < 8 ? '' : errText('(pick hold button)'),
-        mask ? '' : errText('(pick 1+ trigger)'),
-        clash.length ? errText(`⚠ clashes with Override ${clash.map(j => '#' + (j + 1)).join(', ')}`) : ''),
-      el('div', { className: 'row', style: 'gap:6px' }, pickBtn('hold', 'Pick hold'), hold < 8 ? pickBtn('triggers', 'Pick triggers') : '',
-        delButton(`Delete ${name.toLowerCase()}`, () => deleteMbo(i)))),
+        ...trigPills,
+        mask ? '' : errText('(click 1+ trigger button on diagram)'),
+        clash.length ? errText(`⚠ clashes with #${clash.map(j => j + 1).join(', #')}`) : ''),
+      el('div', { className: 'row', style: 'gap:6px' },
+        el('button', { className: isEd ? 'primary small' : 'small', textContent: isEd ? 'Picking triggers…' : 'Pick triggers',
+          onclick: () => { hcEdit = isEd ? null : i; draw(); } }),
+        delButton(`Delete Hold-Chord ${i + 1}`, () => deleteHc(i)))),
     el('div', { className: 'row' },
-      el('strong', { className: 'ko-preview', textContent: `${mboInputs(i)} → ${tgt.code ? comboOutText(tgt.code) : 'No replacement · normal actions unchanged'}` }),
-      mboOutputButton(i)),
+      el('strong', { className: 'hc-preview', textContent: `Hold ${bitName(hold)} + ${hcTrigText(mask) || '…'} → ${tgt.code ? comboOutText(tgt.code) : 'No action yet'}` }),
+      hcOutputButton(i)),
     el('div', { className: 'row' },
-      el('label', { className: 'small muted' }, 'Scope ', scopeSelect(`${name} scope`, cl, l => saveSetting(`id_ap_mbo${i}_layer`, l, `${name} scope = ${comboScopeLabel(l)}`))),
+      el('label', { className: 'small muted' }, 'Scope ', scopeSelect(`Hold-Chord ${i + 1} scope`, cl, async l => {
+        if (hcOpen.has(i)) { await writeSetting(`id_ap_hc${i}_hold`, hcOpen.get(i)); hcOpen.delete(i); }
+        await saveSetting(`id_ap_hc${i}_layer`, l, `Hold-Chord ${i + 1} scope = ${comboScopeLabel(l)}`);
+      })),
       ti >= 0
         ? el('div', { className: 'row', style: 'gap:6px' }, el('span', { className: 'badge', textContent: `TD(${ti + 1})` }), renderTdTermSlider(ti), singleKeyButton(tgt, ti))
         : mutedText('Click Hold / Double tap / Tap+Hold for tap dance')),
     renderTdGrid({ tgt, ti, activeField: null, emptyTapLabel: 'Pick key…' }));
 }
-const MOD_NAMES = ['Ctrl', 'Shift', 'Alt/Opt', 'Cmd/Win'];
-function koCard(i) {
-  const mods = ko(i, 'mods'), trigger = ko(i, 'trigger'), repl = ko(i, 'replacement'), cl = ko(i, 'layer'), name = `Key override ${i + 1}`;
-  const same = !trigger ? [] : slots(v.KO_COUNT).filter(j => j !== i && ko(j, 'trigger') === trigger && ko(j, 'mods') === mods && scopesOverlap(ko(j, 'layer'), cl));
-  const preview = trigger && repl
-    ? el('span', { className: 'ko-preview', textContent: `${[...MOD_NAMES.filter((_, b) => mods >> b & 1), v.labelOf(trigger)].join(' + ')} → ${v.labelOf(repl)}` })
-    : el('span', { className: 'ko-preview muted', textContent: 'Incomplete rule' });
-  return el('div', { className: 'combo-card' },
-    el('div', { className: 'row' },
-      el('div', { className: 'combo-keys' },
-        el('strong', { className: 'small muted', textContent: `#${i + 1}` }), preview,
-        trigger && !mods ? errText('⚠ no modifier — replaces every press') : '',
-        same.length ? errText(`⚠ same rule as ${same.map(j => '#' + (j + 1)).join(', ')}`) : '',
-        trigger && !mappedKeysOnAPlus(cl).includes(trigger) ? mutedText('not currently mapped on A+') : ''),
-      delButton(`Delete ${name.toLowerCase()}`, () => deleteKo(i))),
-    el('div', { className: 'ko-rule' },
-      mutedText('When'),
-      ...MOD_NAMES.map((m, bit) => el('label', { className: 'chip small' },
-        el('input', { type: 'checkbox', checked: !!(mods >> bit & 1), onchange: guard(() => saveSetting(`id_ap_ko${i}_mods`, ko(i, 'mods') ^ 1 << bit, `Saved ${name} modifiers`)) }), m)),
-      mutedText('+ Key'),
-      keyField(`id_ap_ko${i}_trigger`, `${name} › Trigger`, { mappedKeys: true, scopeLayer: cl }),
-      mutedText('→ Send'),
-      keyField(`id_ap_ko${i}_replacement`, `${name} › Replacement`, { accept: v.koReplacementSupports })),
-    el('div', { className: 'row' },
-      el('label', { className: 'small muted' }, 'Scope ', scopeSelect(`${name} scope`, cl, l => saveSetting(`id_ap_ko${i}_layer`, l, `${name} scope = ${comboScopeLabel(l)}`))),
-      trigger ? '' : errText('(pick trigger key)'),
-      repl ? '' : errText('(pick replacement key)')));
+
+function hcBtnTile({ b, mask, i }) {
+  const out = i >= 0 ? hc(i, 'out') : 0, cl = i >= 0 ? hc(i, 'layer') : v.COMBO_GLOBAL, ti = tdIdx(out);
+  const baseLbl = keyText(b, layer);
+  return el('div', { className: 'hc-btile' + (i >= 0 ? ' on' : ''), ...hovers((1 << hcHost) | mask),
+    title: `While holding ${bitName(hcHost)} + press ${bitName(b)}` },
+    el('div', { className: 'hc-kleft' },
+      el('b', { textContent: baseLbl ? `${bitName(b)} · ${baseLbl}` : bitName(b) }),
+      el('small', { textContent: i >= 0 ? (out ? (ti >= 0 ? `TD(${ti + 1}) ${comboOutText(out)}` : comboOutText(out)) : 'Pick action…') : 'Normal button action' })),
+    el('div', { className: 'hc-bacts' },
+      ...(i >= 0 ? [
+        el('select', { ariaLabel: `${bitName(b)} chord scope`, style: 'font-size:11px;padding:2px 4px',
+          onchange: guard(async e => saveSetting(`id_ap_hc${i}_layer`, +e.target.value, `Hold-Chord ${i + 1} scope = ${comboScopeLabel(+e.target.value)}`)) },
+          el('option', { value: v.COMBO_GLOBAL, textContent: 'Global', selected: cl === v.COMBO_GLOBAL }),
+          ...layerNames().map((n, li) => el('option', { value: li, textContent: `L${li}`, selected: cl === li }))),
+        el('button', { className: 'small', textContent: out ? 'Edit' : 'Pick', onclick: () => { hcSaved = null; activateTdSlotFor(hcTarget(i), 'tap'); } }),
+        delButton(`Clear ${bitName(b)} chord`, () => deleteHc(i)),
+      ] : [el('button', { className: 'small', textContent: '+ Set', onclick: () => hcQuickPick(mask) })])));
 }
-const addKoPreset = guard(async p => {
-  const i = slots(v.KO_COUNT).find(n => !koUsed(n));
-  if (i == null) return status(`All ${v.KO_COUNT} key override slots are in use.`, true);
-  // trigger last: the rule stays inert until it is complete
-  for (const f of ['mods', 'replacement', 'trigger']) await writeSetting(`id_ap_ko${i}_${f}`, p[f]);
-  koOpen.delete(i);
-  buildSettings(); draw(); status(`Added key override ${i + 1}: ${p.name}`);
-});
-function drawOverrides() {
-  const box = $('#overridebox');
-  if (!isV7() || !def?.menus) return box.replaceChildren(el('p', { className: 'muted', textContent: 'Needs an A+ with firmware v7.' }));
-  const mbos = slots(v.MBO_COUNT).filter(i => mboUsed(i) || mboOpen.has(i)), kos = slots(v.KO_COUNT).filter(i => koUsed(i) || koOpen.has(i));
-  const head = (title, used, count, add, ...extra) => el('div', { className: 'row' }, el('h3', { textContent: title }),
-    el('span', { className: 'badge', textContent: `${used} / ${count}` }), ...extra,
-    el('button', { className: 'small', textContent: '+ New', disabled: used >= count, onclick: add }));
-  const presets = el('select', { ariaLabel: 'Add a key override preset', disabled: slots(v.KO_COUNT).every(koUsed),
-    onchange: e => { const p = v.KO_PRESETS[e.target.value]; e.target.value = ''; if (p) addKoPreset(p); } },
-    el('option', { value: '', textContent: '+ Preset…' }), ...v.KO_PRESETS.map((p, n) => el('option', { value: n, textContent: p.name })));
-  const koHead = head('Key overrides', kos.length, v.KO_COUNT, () => { koOpen.add(slots(v.KO_COUNT).find(i => !koUsed(i) && !koOpen.has(i))); draw(); });
-  koHead.append(presets);
+
+function hcKnobTile({ pk, k, kMask, i }) {
+  const blocked = (hcHost === 6 && k < 2) || (hcHost === 7 && k >= 2);
+  const out = i >= 0 ? hc(i, 'out') : 0, cl = i >= 0 ? hc(i, 'layer') : v.COMBO_GLOBAL, ti = tdIdx(out);
+  const scopeTag = i >= 0 ? el('select', { ariaLabel: `${v.HC_KNOB_NAMES[pk]} scope`, style: 'font-size:11px;padding:2px 4px',
+    onchange: guard(async e => saveSetting(`id_ap_hc${i}_layer`, +e.target.value, `Hold-Chord ${i + 1} scope = ${comboScopeLabel(+e.target.value)}`)) },
+    el('option', { value: v.COMBO_GLOBAL, textContent: 'Global', selected: cl === v.COMBO_GLOBAL }),
+    ...layerNames().map((n, li) => el('option', { value: li, textContent: `L${li}`, selected: cl === li }))) : '';
+  return el('div', { className: 'hc-ktile' + (i >= 0 ? ' on' : '') + (blocked ? ' dis' : ''),
+    title: blocked ? 'Disabled while holding this knob’s own button (prevents sensor wobble)' : `While holding ${bitName(hcHost)} + turn ${v.HC_KNOB_NAMES[pk]}` },
+    el('div', { className: 'hc-kleft' },
+      el('b', { textContent: v.HC_KNOB_NAMES[pk] }),
+      el('small', { textContent: blocked ? 'Same knob held' : i >= 0 ? (out ? (ti >= 0 ? `TD(${ti + 1}) ${comboOutText(out)}` : comboOutText(out)) : 'Pick action…') : 'Normal knob action' })),
+    el('div', { className: 'hc-kacts' },
+      ...(blocked ? [] : i >= 0 ? [
+        scopeTag,
+        el('button', { className: 'small', textContent: out ? 'Edit' : 'Pick', onclick: () => { hcSaved = null; activateTdSlotFor(hcTarget(i), 'tap'); } }),
+        delButton(`Clear ${v.HC_KNOB_NAMES[pk]} chord`, () => deleteHc(i)),
+      ] : [el('button', { className: 'small', textContent: '+ Set', onclick: () => hcQuickPick(kMask) })])));
+}
+
+function drawHoldChords() {
+  const box = $('#hcbox');
+  if (!isV10() || !def?.menus) {
+    return box.replaceChildren(el('p', { className: 'muted', textContent: isV7()
+      ? 'Hold-Chords require A+ firmware v10 (open the Flash tab to update; key overrides and old v7–v9 overrides were replaced).'
+      : 'Needs A+ firmware v10 (open the Flash tab to update).' }));
+  }
+  const thresh = vals.get('id_ap_hc_move_thresh') ?? 6, unblockMs = vals.get('id_ap_hc_unblock_ms') ?? 0;
+  const used = hcUsedCount();
+  const top = el('div', { className: 'row' },
+    el('span', { className: 'badge', style: 'margin-left:0', textContent: `${used} / ${v.HC_COUNT} chords` }),
+    el('span', { className: 'badge', textContent: `${tdUsedCount()} / ${v.TD_COUNT} TD` }),
+    mirrorToggle('Mirror in left-hand mode'),
+    el('label', { className: 'small muted', title: 'Ball counts of movement before Smart mode unblocks the button' }, 'Smart unblock ',
+      el('input', { type: 'range', min: 1, max: 60, step: 1, value: thresh, style: 'width:5.5em;vertical-align:middle',
+        oninput: e => { e.target.nextSibling.textContent = `${e.target.value} ct`; },
+        onchange: guard(async e => { const n = +e.target.value; await saveSetting('id_ap_hc_move_thresh', n, `Saved Smart unblock distance = ${n} counts`); }) }),
+      el('span', { className: 'mono', style: 'margin-left:4px', textContent: `${thresh} ct` })),
+    el('label', { className: 'small muted', title: 'Optional auto-unblock timer for Smart mode (0 = unblock on movement only)' }, 'Delay ',
+      el('input', { type: 'range', min: 0, max: 2000, step: 50, value: unblockMs, style: 'width:5.5em;vertical-align:middle',
+        oninput: e => { const v_ = +e.target.value; e.target.nextSibling.textContent = v_ ? `${v_} ms` : 'move only'; },
+        onchange: guard(async e => { const ms = +e.target.value; await saveSetting('id_ap_hc_unblock_ms', ms, `Saved Smart auto-unblock delay = ${ms ? ms + ' ms' : 'move only'}`); }) }),
+      el('span', { className: 'mono', style: 'margin-left:4px', textContent: unblockMs ? `${unblockMs} ms` : 'move only' })));
+
+  // 8 host selector buttons in physical left-to-right order
+  const hostStrip = el('div', { className: 'hc-hosts' }, ...slots(v.HOST_COUNT).map(phys => {
+    const c = lh() ? v.mirrorCol(phys) : phys, b = bitCol(c);
+    const cnt = slots(v.HC_COUNT).filter(i => (hcUsed(i) && hc(i, 'hold') === b) || hcOpen.get(i) === b).length;
+    const cfg = hcHostCfg(b), modeObj = v.HC_MODES.find(m => m.id === cfg.mode) || v.HC_MODES[0];
+    const ballTag = cfg.mode === 2 && cfg.ballAction > 0 ? (cfg.ballAction === 1 ? ' · Scroll' : ' · Flick') : '';
+    const baseLbl = keyText(b, layer) || '—';
+    return el('button', { type: 'button', className: 'hc-host' + (b === hcHost ? ' on' : '') + (cnt || ballTag ? ' has' : ''),
+      ...hovers(1 << b),
+      onclick: () => { hcHost = b; hcEdit = null; hcSaved = null; draw(); } },
+      el('div', { className: 'hc-host-top' }, el('b', { textContent: bitName(b) }), el('span', { className: 'hc-count', textContent: cnt ? `${cnt}` : modeObj.name[0] })),
+      el('span', { className: 'hc-host-meta', textContent: `${baseLbl} · ${modeObj.name}${ballTag}` }));
+  }));
+
+  const cfg = hcHostCfg(hcHost), modeObj = v.HC_MODES.find(m => m.id === cfg.mode) || v.HC_MODES[0];
+  const saveHost = next => saveSetting(`id_ap_hc_host${hcHost}`, v.packHostCfg(next), `Saved ${bitName(hcHost)} hold mode`);
+  const comboOverlaps = slots(v.COMBO_COUNT).filter(j => comboValid(j) && (comboMask(j) & (1 << hcHost)));
+  const hostCode = data?.keymap?.[layer]?.[bitCol(hcHost)] || 0, hostTd = tdIdx(hostCode);
+  const hostHasHold = cfg.mode === 2 && hcHostArmed(hcHost) && (hostCode === 0x7E1B || hostCode === 0x5700 ||
+    (hostCode >= 0x2000 && hostCode < 0x5000) || (hostCode >= 0x5220 && hostCode <= 0x523F) ||
+    (hostTd >= 0 && (tdVal(hostTd, 'hold') || tdVal(hostTd, 'taphold'))));
+  const hostCard = el('div', { className: 'hc-panel' },
+    el('div', { className: 'row', style: 'justify-content:space-between' },
+      el('strong', {}, `While holding ${comboBtnText(hcHost, layer)}`),
+      el('div', { className: 'hc-seg', role: 'group', ariaLabel: 'Host hold mode' }, ...v.HC_MODES.map(m =>
+        el('button', { type: 'button', className: cfg.mode === m.id ? 'on' : '', textContent: m.name, title: m.tip,
+          onclick: guard(() => saveHost({ ...cfg, mode: m.id })) })))),
+    mutedText(modeObj.tip),
+    el('div', { className: 'row' },
+      cfg.mode !== 2
+        ? el('label', { className: 'chip small', title: 'If checked, releases the held host button before firing the chord' },
+            el('input', { type: 'checkbox', checked: cfg.liveRelease, onchange: guard(e => saveHost({ ...cfg, liveRelease: e.target.checked })) }),
+            'Release host button before firing chord')
+        : el('label', { className: 'small muted' }, 'Ball while held ',
+            el('select', { ariaLabel: 'Ball action while held', onchange: guard(e => saveHost({ ...cfg, ballAction: +e.target.value })) },
+              ...v.HC_BALL_ACTIONS.map(([val, lbl]) => el('option', { value: val, textContent: lbl, selected: cfg.ballAction === val }))))),
+    hostHasHold ? el('div', { className: 'hc-warn',
+      textContent: `Note: ${bitName(hcHost)} has a hold action (${comboBtnText(hcHost, layer)}). Deferred mode reduces unused holds to a 10 ms tap — switch to Smart or Live to keep hold timing.` }) : '',
+    comboOverlaps.length ? el('div', { className: 'hc-warn' },
+      hcHostArmed(hcHost) && cfg.mode !== 0
+        ? `⚠ ${bitName(hcHost)} is also in simultaneous Combo ${comboOverlaps.map(j => '#' + (j + 1)).join(', ')}. While ${bitName(hcHost)} uses ${modeObj.name} mode with active Hold-Chords, presses are intercepted before Combos — move those Combos to Hold-Chords (or switch ${bitName(hcHost)} to Live mode).`
+        : `⚠ ${bitName(hcHost)} is in simultaneous Combo ${comboOverlaps.map(j => '#' + (j + 1)).join(', ')} (${vals.get('id_ap_combo_term') || 50} ms click delay). Moving them to Hold-Chords removes that lag.`) : '');
+
+  const btnSlots = slots(v.HOST_COUNT).map(phys => bitCol(lh() ? v.mirrorCol(phys) : phys)).filter(b => b !== hcHost).map(b => {
+    const mask = 1 << b;
+    return { b, mask, i: slots(v.HC_COUNT).find(n => hcUsed(n) && hc(n, 'hold') === hcHost && hc(n, 'triggers') === mask) ?? -1 };
+  });
+  const btnFirstIds = new Set(btnSlots.map(s => s.i).filter(i => i >= 0));
+  const knobSlots = [0, 1, 2, 3].map(pk => {
+    const k = kBitFromPhys(pk), kMask = 1 << (8 + k);
+    return { pk, k, kMask, i: slots(v.HC_COUNT).find(n => hcUsed(n) && hc(n, 'hold') === hcHost && hc(n, 'triggers') === kMask) ?? -1 };
+  });
+  const knobFirstIds = new Set(knobSlots.map(s => s.i).filter(i => i >= 0));
+  const btnChords = slots(v.HC_COUNT).filter(i => {
+    if (hcOpen.has(i)) return hcOpen.get(i) === hcHost;
+    return hcUsed(i) && hc(i, 'hold') === hcHost && !knobFirstIds.has(i) && !btnFirstIds.has(i);
+  });
+  const btnHead = el('div', { className: 'row', style: 'justify-content:space-between' },
+    el('h3', { textContent: `2. Button chords while holding ${bitName(hcHost)}` }),
+    el('button', { className: 'small', textContent: '+ Multi-button chord', title: 'Add a chord that needs 2+ trigger buttons held together, or an extra layer-specific chord',
+      disabled: used >= v.HC_COUNT, onclick: newHcBtn }));
+
+  // Summary of chords on other host buttons so nothing is hidden
+  const otherRows = [];
+  for (let b = 0; b < v.HOST_COUNT; b++) {
+    if (b === hcHost) continue;
+    const oCfg = hcHostCfg(b);
+    if (oCfg.mode === 2 && oCfg.ballAction > 0) {
+      const ba = v.HC_BALL_ACTIONS.find(a => a[0] === oCfg.ballAction)?.[1] || '';
+      otherRows.push(el('div', { className: 'lc-item', ...hovers(1 << b), onclick: () => { hcHost = b; hcEdit = null; hcSaved = null; draw(); } },
+        el('span', {}, el('b', { textContent: `Hold ${bitName(b)} + Ball` }), ' → ', ba),
+        el('span', { className: 'scope-tag global', textContent: 'Deferred' })));
+    }
+    for (const i of slots(v.HC_COUNT)) {
+      if (!hcUsed(i) || hc(i, 'hold') !== b) continue;
+      const mask = hc(i, 'triggers'), out = hc(i, 'out'), cl = hc(i, 'layer'), ti = tdIdx(out);
+      otherRows.push(el('div', { className: 'lc-item', ...hovers((mask & 0xFF) | (1 << b)),
+        onclick: () => { hcHost = b; hcSaved = null; hcEdit = knobBitIdx(mask) >= 0 || comboCols(mask & 0xFF).length <= 1 ? null : i; draw(); } },
+        el('span', {}, el('b', { textContent: `Hold ${bitName(b)} + ${hcTrigText(mask) || '?'}` }), ' → ',
+          ti >= 0 ? el('span', { className: 'lc-td', textContent: `TD${ti + 1}` }) : '', out ? comboOutText(out) : '(no action)'),
+        el('span', { className: 'scope-tag' + (cl === v.COMBO_GLOBAL ? ' global' : ''), textContent: comboScopeLabel(cl) })));
+    }
+  }
+
   box.replaceChildren(
-    mboBanner(),
-    head('Mouse button overrides', mbos.length, v.MBO_COUNT, newMbo,
-      el('span', { className: 'badge', textContent: `${tdUsedCount()} / ${v.TD_COUNT} TD` }), mirrorToggle('Mirror in left-hand mode')),
-    el('p', { className: 'muted small', textContent: 'Hold one A+ button, press another, then choose what it sends instead. The held button still works normally. If you select multiple triggers, press them together.' }),
-    ...mbos.map(mboCard),
-    koHead,
-    el('p', { className: 'muted small', textContent: 'Hold modifier(s) on the A+ + press a trigger key to send a replacement key.' }),
-    ...kos.map(koCard));
+    hcSavedBanner(),
+    hcBanner(),
+    top,
+    el('h3', { textContent: '1. Select Hold Button & Mode' }),
+    hostStrip,
+    hostCard,
+    btnHead,
+    el('div', { className: 'hc-btn-grid' }, ...btnSlots.map(hcBtnTile)),
+    ...btnChords.map(hcCard),
+    el('h3', { textContent: `3. Knob chords while holding ${bitName(hcHost)}` }),
+    el('div', { className: 'hc-knobs' }, ...knobSlots.map(hcKnobTile)),
+    ...(otherRows.length ? [el('h3', { textContent: 'Chords on other buttons' }), el('div', { className: 'hc-other' }, ...otherRows)] : []));
 }
-const newMbo = guard(async () => {
+
+const newHcBtn = guard(async () => {
   if (!dev) return status('Connect the A+ first.', true);
-  const i = slots(v.MBO_COUNT).find(n => !mboUsed(n) && !mboOpen.has(n));
-  if (i == null) return status(`All ${v.MBO_COUNT} override slots are in use.`, true);
-  mboOpen.add(i); mboEdit = { i, mode: 'hold' }; draw(); // nothing is written until a hold button is picked
-  status(`Override ${i + 1}: click the hold button on the trackball.`);
+  const i = hcNextFree();
+  if (i < 0) return status(`All ${v.HC_COUNT} Hold-Chord slots are in use.`, true);
+  hcSaved = null;
+  hcOpen.set(i, hcHost);
+  hcEdit = i;
+  draw();
+  status(`Step 1: Click 1+ trigger buttons on the trackball left while holding ${bitName(hcHost)}.`);
 });
-// The firmware strips the hold button from the triggers; write that first so the page agrees.
-const setHold = guard(async (i, b) => {
+
+const hcQuickPick = guard(async mask => {
   if (!dev) return status('Connect the A+ first.', true);
-  if (b < 8 && mbo(i, 'triggers') >> b & 1) await writeSetting(`id_ap_mbo${i}_triggers`, mbo(i, 'triggers') & ~(1 << b));
-  await writeSetting(`id_ap_mbo${i}_hold`, b);
-  mboOpen.delete(i);
-  if (b < 8) mboEdit = { i, mode: 'triggers' };
-  buildSettings(); draw(); status(`Override ${i + 1} hold = ${bitName(b)}. Now click trigger buttons.`);
+  const i = hcNextFree();
+  if (i < 0) return status(`All ${v.HC_COUNT} Hold-Chord slots are in use.`, true);
+  hcSaved = null;
+  hcDraft = { i, hold: hcHost, triggers: mask, layer: v.COMBO_GLOBAL };
+  await activateTdSlotFor(hcTarget(i), 'tap');
 });
-const toggleTrigger = guard(async (i, b) => {
-  if (b === mbo(i, 'hold')) return status('That is the hold button. Pick a different trigger.', true);
-  const next = mbo(i, 'triggers') ^ 1 << b;
-  await saveSetting(`id_ap_mbo${i}_triggers`, next, `Override ${i + 1} triggers: ${btnList(next) || '(none)'}${next && !mbo(i, 'out') ? '. Choose a replacement to activate this override.' : ''}`);
+
+const toggleHcBtn = guard(async (i, b) => {
+  if (!dev) return status('Connect the A+ first.', true);
+  const hold = hcHoldBtn(i);
+  if (b === hold) return status('That is the hold button. Pick a different trigger.', true);
+  const trigId = `id_ap_hc${i}_triggers`, hasPrev = vals.has(trigId), prev = vals.get(trigId);
+  const next = (hc(i, 'triggers') & 0xFF) ^ (1 << b);
+  vals.set(trigId, next);
+  try {
+    if (hcOpen.has(i)) {
+      await writeSetting(`id_ap_hc${i}_hold`, hold);
+      await writeSetting(`id_ap_hc${i}_layer`, v.COMBO_GLOBAL);
+      hcOpen.delete(i);
+    }
+    await saveSetting(trigId, next, `Hold-Chord ${i + 1} triggers: ${btnList(next) || '(none)'}${next && !hc(i, 'out') ? '. Choose an action to activate.' : ''}`);
+  } catch (e) {
+    if (vals.get(trigId) === next) { if (hasPrev) vals.set(trigId, prev); else vals.delete(trigId); }
+    throw e;
+  }
 });
-function forgetMbo(i) {
-  mboOpen.delete(i);
-  if (mboEdit?.i === i) mboEdit = null;
-  if (editTarget?.kind === 'mbo' && editTarget.i === i) { editTarget = null; tdSlot = null; }
-}
-const clearMboOut = guard(async i => {
-  const prevTd = tdIdx(mbo(i, 'out'));
-  await writeSetting(`id_ap_mbo${i}_out`, 0);
+
+const setHcKnobTrigger = guard(async (i, k) => {
+  if (!dev) return status('Connect the A+ first.', true);
+  const hold = hcHoldBtn(i);
+  if ((hold === 6 && k < 2) || (hold === 7 && k >= 2)) return status('Cannot use that knob while holding its own button.', true);
+  if (hcOpen.has(i)) {
+    await writeSetting(`id_ap_hc${i}_hold`, hold);
+    await writeSetting(`id_ap_hc${i}_layer`, v.COMBO_GLOBAL);
+    hcOpen.delete(i);
+  }
+  const bit = 1 << (8 + k), cur = hc(i, 'triggers');
+  const next = cur === bit ? 0 : bit;
+  await saveSetting(`id_ap_hc${i}_triggers`, next, `Hold-Chord ${i + 1} trigger: ${next ? v.HC_KNOB_NAMES[physFromKBit(k)] : '(none)'}`);
+});
+
+const clearHcOut = guard(async i => {
+  const prevTd = tdIdx(hc(i, 'out'));
+  await writeSetting(`id_ap_hc${i}_out`, 0);
   await freeTdIfUnused(prevTd);
-  buildSettings(); draw(); status(`Cleared Override ${i + 1} › Sends`);
+  buildSettings(); draw(); status(`Cleared Hold-Chord ${i + 1} › Sends`);
 });
-const deleteMbo = guard(async i => {
-  const prevTd = tdIdx(mbo(i, 'out'));
-  for (const [f, val] of [['hold', v.MBO_UNUSED], ['triggers', 0], ['layer', v.COMBO_GLOBAL], ['out', 0]]) await writeSetting(`id_ap_mbo${i}_${f}`, val);
+
+const deleteHc = guard(async i => {
+  const prevTd = tdIdx(hc(i, 'out'));
+  if (!hcOpen.has(i)) {
+    for (const [f, val] of [['hold', v.HC_UNUSED], ['triggers', 0], ['layer', v.COMBO_GLOBAL], ['out', 0]]) await writeSetting(`id_ap_hc${i}_${f}`, val);
+  }
+  hcOpen.delete(i);
+  if (hcEdit === i) hcEdit = null;
+  if (hcDraft?.i === i) hcDraft = null;
+  if (hcSaved?.i === i) hcSaved = null;
+  if (editTarget?.kind === 'hc' && editTarget.i === i) { editTarget = null; tdSlot = null; }
   const freed = await freeTdIfUnused(prevTd);
-  forgetMbo(i);
-  buildSettings(); draw(); status(`Deleted override ${i + 1}` + (freed ? `, freed TD(${prevTd + 1})` : ''));
-});
-const deleteKo = guard(async i => {
-  for (const [f, val] of [['trigger', 0], ['replacement', 0], ['mods', 0], ['layer', v.COMBO_GLOBAL]]) await writeSetting(`id_ap_ko${i}_${f}`, val);
-  koOpen.delete(i);
-  buildSettings(); draw(); status(`Deleted key override ${i + 1}`);
+  buildSettings(); draw(); status(`Deleted Hold-Chord ${i + 1}` + (freed ? `, freed TD(${prevTd + 1})` : ''));
 });
 
 // ---- Actions ----
 const openSecs = new Set(); // Settings sections the user opened, kept across redraws
 let slot = null; // a Settings/Combo key field waiting for a pick from the palette
-const tdRejects = code => v.tdSupports(code) ? `Update to A+ firmware v8 in Flash to use “${v.labelOf(code)}” in a tap dance.`
+const tdRejects = code => v.tdSupports(code) ? `Update to A+ firmware v${v.tdSupports(code, 9) ? 8 : 10} in Flash to use “${v.labelOf(code)}” in a tap dance.`
   : v.tdIndex(code) >= 0 ? 'A tap dance cannot run another configurable tap dance.'
   : code === 1 ? 'Transparent needs a layer position. Clear the slot to leave it empty.'
   : `“${v.labelOf(code)}” has no tap dance action. Use × to clear the slot.`;
@@ -1130,7 +1418,7 @@ const assign = guard(async code => {
   if (!dev) return status('Connect the A+ first.', true);
   if (slot) {
     const { it, label, backPage, accept } = slot;
-    if (accept && !(accept === tdSupports && code === 0) && !accept(code)) return status(accept === v.koReplacementSupports ? `${label} takes a normal, media, mouse, modded or OS-aware key (except Next/Prev app), not "${v.labelOf(code)}".` : tdRejects(code), true);
+    if (accept && !(accept === tdSupports && code === 0) && !accept(code)) return status(tdRejects(code), true);
     slot = null;
     await v.writeItem(dev, it, code); vals.set(it.content[0], code);
     page = backPage || 'Settings'; buildSettings(); draw();
@@ -1145,8 +1433,16 @@ const assign = guard(async code => {
     buildSettings(); draw();
     return status(`Saved: ${tgt.label} › TD(${ti + 1}) › ${fieldName(field)} = ${v.labelOf(code)}`);
   }
+  if (tgt.kind === 'hc' && code === 1) return status('Transparent needs a layer position. Use × to clear.', true);
   await tgt.setCode(code);
-  status(`Saved: ${tgt.detail} = ${v.labelOf(code)}`);
+  if (tgt.kind === 'hc') {
+    hcSaved = { i: tgt.idx, text: `${tgt.subLabel} → ${v.labelOf(code)}` };
+    editTarget = null; tdSlot = null; page = 'Hold-Chords';
+    status(`✓ Saved to A+: ${hcSaved.text}`);
+    draw();
+    return;
+  }
+  status(`✓ Saved to A+: ${tgt.detail} = ${v.labelOf(code)}`);
   draw();
 });
 
@@ -1194,7 +1490,10 @@ $('#file').onchange = guard(async e => {
   try { f = JSON.parse(await file.text()); } catch { throw new Error(`${file.name} is not a JSON file.`); }
   v.validateBackup(f);
   const plan = v.restorePlan(f, data.rows, data.layers);
-  if (f.macros) v.encodeMacros(f.macros); // throws before anything is written if a macro is bad
+  if (f.macros) {
+    const ml = v.encodeMacros(padMacros(f.macros)).length; // throws before anything is written if a macro is bad or too big
+    if (ml > data.macroSize) throw new Error(`Macros use ${ml} bytes, the A+ holds ${data.macroSize}`);
+  }
   const sets = f.settings && data.custom && def?.menus ? v.settingsPlan(def.menus, f.settings, vals) : [];
   for (const [it, val] of sets) {
     if (tdField(it.content[0]) && val && !tdSupports(val)) throw new Error(tdRejects(val));
@@ -1233,8 +1532,12 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (slot) cancelPick();
   else if (editTarget) {
-    page = editTarget.kind === 'mbo' ? 'Overrides' : 'Combos'; editTarget = null; tdSlot = null;
+    page = editTarget.kind === 'hc' ? 'Hold-Chords' : 'Combos'; editTarget = null; hcDraft = null; tdSlot = null;
     draw(); status(`Returned to ${page}.`);
+  } else if (hcEdit != null) {
+    cancelHcEdit(); status('Cancelled Hold-Chord trigger picking.');
+  } else if (comboEdit != null) {
+    comboEdit = null; draw(); status('Finished editing combo.');
   }
 });
 $('#pickercancel').onclick = cancelPick;
@@ -1255,16 +1558,16 @@ function hex2hs(hex) {
 const STABS = ['A+', 'Tap Dance', 'Combos', 'Lighting', 'Tap-Hold (QMK)', 'Pointer & Drag', 'Advanced'];
 // Bitmask settings drawn as one checkbox per bit, lowest bit first.
 const BITS = {
-  id_ap_led_flags: ['Hand-swap transition', 'Drag-scroll active', 'Sniper DPI active', 'DPI step flash', 'Combo/Override flash', 'Flick flash'],
+  id_ap_led_flags: ['Hand-swap transition', 'Drag-scroll active', 'Sniper DPI active', 'DPI step flash', 'Combo/Hold-Chord flash', 'Flick flash'],
   id_ap_taphold_flags: ['Permissive Hold', 'Hold on Other Key Press', 'Retro Tapping'],
 };
 let stab = 'A+';
-// Sub-tab for a definition section; null = not listed (info card, or the Overrides page). Unknown menus land in Advanced.
+// Sub-tab for a definition section; null = not listed (info card, or the Hold-Chords page). Unknown menus land in Advanced.
 function tabOf(menu, sec) {
   if (menu === 'A+') return sec === 'Drag scroll' ? 'Pointer & Drag' : sec === 'About' ? null : 'A+';
   if (menu === 'Tap dance') return 'Tap Dance';
   if (menu === 'Combos' || menu === 'Lighting' || menu === 'Tap-Hold (QMK)') return menu;
-  if (menu === 'Key overrides' || menu === 'Mouse button overrides') return null;
+  if (menu === 'Hold-Chords') return null;
   if (menu === 'Ploopy Settings') return sec === 'Gestures' ? 'Advanced' : 'Pointer & Drag';
   if (menu === 'Dragscroll Settings') return 'Pointer & Drag';
   if (menu === 'Experience') return sec === 'Experience Options' ? 'Advanced' : null;
@@ -1362,7 +1665,7 @@ function buildSettings() {
     .filter(x => x.tab === stab && x.items.length);
   if (stab === 'Pointer & Drag') secs.sort((a, b) => isDrag(a.m.label, a.sec.label) - isDrag(b.m.label, b.sec.label)); // pointer first, then every drag scroll section
   const hints = {
-    'Tap Dance': 'You can edit Tap Dances directly on any button from the Keys tab or on any combo or mouse button override, or review all 16 slots here. Firmware v8 adds Ploopy actions, macros, Special keys and more layer actions. For LT, MT and Drag scroll, the dance determines tap or hold. Configurable dances cannot be nested.',
+    'Tap Dance': 'You can edit Tap Dances directly on any button from the Keys tab or on any combo or hold-chord, or review all 16 slots here. Firmware v8 adds Ploopy actions, macros, Special keys and more layer actions. For LT, MT and Drag scroll, the dance determines tap or hold. Configurable dances cannot be nested.',
     'Combos': 'Use the Combos tab to pick physical buttons directly on the trackball diagram (global or per-layer). All 16 slots are also listed here.',
   };
   const showif = (m, sec) => [m.showIf, sec.showIf].filter(Boolean).map(e => `(${e})`).join(' && ');

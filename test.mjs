@@ -27,6 +27,7 @@ assert.throws(() => v.macroToBytes('{KC_A'));
 const dev = new v.FakeAPlus();
 let d = await v.readDevice(dev);
 assert.equal(d.protocol, 13);
+assert.equal(d.macroSize, 3907);
 assert.equal(d.keymap[0][6], 0x7E44);
 assert.equal(d.macros.length, 16);
 await v.writeKey(dev, 3, 0, 2, 0x0106);
@@ -49,6 +50,7 @@ assert.equal(await v.detectCustom(cdev), 120);
 assert.equal(await v.detectCustom(dev), 0);
 let c = await v.readDevice(cdev);
 assert.equal(c.custom, true);
+assert.equal(c.macroSize, 2883);
 assert.equal(c.keymap[0].length, 32);
 assert.equal(c.keymap[0][8 + 1], 0x7E41);
 assert.equal(c.keymap[0][16], 0xD9);
@@ -67,7 +69,7 @@ assert.equal(v.labelOf(0x7E00), 'DPI');
 assert.equal(v.nameOf(0x7E41), 'OS_PASTE');
 assert.equal(v.parseKeycode('OS_COPY'), 0x7E40);
 assert.equal(v.labelOf(0x5700), 'Drag scroll');
-assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 1 + 16); // DPI Config, TD(0), TD(1..16)
+assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 1 + 1 + 1 + 16); // DPI Config, TD(0), AP_SCROLL_MODE, TD(1..16)
 assert.equal(v.KEYS.filter(k => k.group === 'OS').length, 30); // no OS_DESK_* in these mock defs
 // OS-aware zoom: QK_USER_7..9 (keymap.c user_keycodes)
 assert.deepEqual(['OS_ZOOM_IN', 'OS_ZOOM_OUT', 'OS_ZOOM_RST'].map(v.parseKeycode), [0x7E47, 0x7E48, 0x7E49]);
@@ -262,8 +264,9 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   assert.equal(await v.readItem(f, rng(121, 4)), 4);
   assert.equal(await v.readItem(f, rng(123, 32)), 2);
   assert.equal(await v.readItem(f, rng(124, 32)), 1);
-  assert.equal(await v.readItem(f, rng(125, 2880)), 160);
+  assert.equal(await v.readItem(f, rng(125, 2880)), 240);
   assert.equal(await v.readItem(f, rng(126, 2880)), 240);
+  assert.equal(await v.readItem(f, rng(139, 120)), 45);
   assert.equal(await v.readItem(f, rng(129, 1000)), 40);
   assert.equal(await v.readItem(f, rng(142, 500)), 50);
   for (let i = 0; i < 16; i++) assert.equal(await v.readItem(f, { type: 'range', options: [100, 1000], content: ['t', 0, 140, i, 4] }), 200);
@@ -292,7 +295,7 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   const labels = new Set(def.menus.flatMap(m => m.content).map(sec => sec.label));
   assert.ok(collapse.length > 0);
   for (const name of collapse) assert.ok(labels.has(name), `COLLAPSE_SECS: no section "${name}"`);
-  assert.equal(await v.readItem(f, v.menuItems(def.menus).find(it => it.content[0] === 'id_ap_version')), 9);
+  assert.equal(await v.readItem(f, v.menuItems(def.menus).find(it => it.content[0] === 'id_ap_version')), 10);
   // v4 settings: ids 133-135, shown only on A+ firmware v4, seeded with the firmware defaults
   const item = id => v.menuItems(def.menus).find(it => it.content[0] === id);
   for (const [id, vid, dflt] of [['id_ap_ds_timeout', 133, 30], ['id_ap_flick_window', 134, 15], ['id_ap_flick_ways', 135, 0]]) {
@@ -311,6 +314,15 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   assert.equal(item('id_ap_layer_timeout').content[2], 136);
   assert.equal(item('id_ap_layer_timeout').showIf, '{id_ap_version} >= 4');
   assert.equal(await v.readItem(f, item('id_ap_layer_timeout')), 0);
+  // v10 macOS scroll pace: id 139, 0..120 ms, default 45
+  const pace = item('id_ap_mac_pace');
+  assert.equal(pace.content[2], 139);
+  assert.equal(pace.showIf, '{id_ap_version} >= 10');
+  assert.equal(v.valueSize(pace), 1);
+  assert.deepEqual(pace.options, [0, 120]);
+  assert.equal(await v.readItem(f, pace), 45);
+  assert.equal(v.showIf(pace.showIf, { id_ap_version: 9 }), false);
+  assert.equal(v.showIf(pace.showIf, { id_ap_version: 10 }), true);
   // gesture tester (138): read-only, never saved in backups; no stroke until one is recorded
   assert.deepEqual(await v.readGesture(f), { seq: 0, dir: 255, dist: 0, armed: false, fourWay: false, primary: false });
   f.flick(2, 300, true, true);
@@ -331,10 +343,11 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   await v.writeItem(src, item('id_ap_ds_timeout'), 45);
   await v.writeItem(src, item('id_ap_flick_ways'), 1);
   await v.writeItem(src, item('id_ap_layer_timeout'), 20);
-  const v7set = { id_ap_led_flags: 0x15, id_ap_combo_mirror: 0, id_ap_tapping_term: 1000, id_ap_quick_tap_term: 300,
-    id_ap_taphold_flags: 5, id_ap_col15: 0x1122, id_ap_ko7_trigger: 0x2A, id_ap_ko7_replacement: 0x4C, id_ap_ko7_mods: 2,
-    id_ap_ko7_layer: 3, id_ap_mbo7_hold: 5, id_ap_mbo7_triggers: 0b11, id_ap_mbo7_layer: 1, id_ap_mbo7_out: 0x0106 };
-  for (const [id, n] of Object.entries(v7set)) await v.writeItem(src, item(id), n);
+  const v10set = { id_ap_led_flags: 0x15, id_ap_combo_mirror: 0, id_ap_tapping_term: 1000, id_ap_quick_tap_term: 300,
+    id_ap_taphold_flags: 5, id_ap_col15: 0x1122, id_ap_mac_pace: 60, id_ap_hc_move_thresh: 12, id_ap_hc_unblock_ms: 450,
+    id_ap_hc_host0: v.packHostCfg({ mode: 0, liveRelease: true }), id_ap_hc_host7: v.packHostCfg({ mode: 2, ballAction: 1 }),
+    id_ap_hc23_hold: 5, id_ap_hc23_triggers: 0x0100, id_ap_hc23_layer: 1, id_ap_hc23_out: 0x0106 };
+  for (const [id, n] of Object.entries(v10set)) await v.writeItem(src, item(id), n);
   await v.writeItem(src, item('id_ap_td15_hold'), 0x0106);
   await v.writeItem(src, item('id_ap_combo15_mask'), 0b00100001);
   await v.writeItem(src, item('id_ap_combo15_layer'), 2);
@@ -349,15 +362,16 @@ assert.deepEqual(v.LAYER_NAMES, v.layerNames(false));
   assert.equal(file.settings.id_ap_ds_timeout, 45);
   assert.equal(file.settings.id_ap_combo15_mask, 0b00100001);
   assert.equal(file.settings.id_ap_combo15_layer, 2);
+  assert.equal(file.settings.id_ap_hc23_triggers, 0x0100);
   const dst = new v.FakeAPlus({ custom: true }), dvals = await readAll(dst);
   const plan = v.settingsPlan(def.menus, file.settings, dvals);
   assert.equal(plan.skipped, 0);
-  assert.equal(plan.length, 8 + Object.keys(v7set).length); // only the changed ones are written
-  for (const [id, n] of Object.entries(v7set)) assert.equal(file.settings[id], n, id);
-  // a v6 backup still loads: retired wiggle and drag-action ids are skipped and counted
+  assert.equal(plan.length, 8 + Object.keys(v10set).length); // only the changed ones are written
+  for (const [id, n] of Object.entries(v10set)) assert.equal(file.settings[id], n, id);
+  // a v6-v9 backup still loads: retired wiggle, drag-action and KO/MBO ids are skipped and counted
   const old = v.settingsPlan(def.menus, { ...file.settings, id_gesture_action_v: 7, id_gesture_count: 2, id_ap_wiggle_layer: 3,
-    id_dragscroll_dragact_a_up: 4 }, dvals);
-  assert.equal(old.skipped, 4);
+    id_dragscroll_dragact_a_up: 4, id_ap_ko0_trigger: 0x2A, id_ap_mbo0_hold: 0 }, dvals);
+  assert.equal(old.skipped, 6);
   assert.equal(old.length, plan.length);
   for (const [it, n] of plan) await v.writeItem(dst, it, n);
   const rp = v.restorePlan(file, 3, 8);
@@ -404,8 +418,16 @@ assert.ok(v.KEYS.filter(k => k.group === 'Ploopy').every(k => !k.name.startsWith
   assert.equal(names.length, v.OS_USER_LAST - v.OS_USER_FIRST + 1);
   names.forEach((n, i) => assert.equal(v.parseKeycode(n), v.OS_USER_FIRST + i, n));
   for (const code of [0x7E1D, 0x7E3F, 0x7E5E, 4]) assert.equal(v.isOsKeycode(code), false, String(code));
+  assert.equal(v.parseKeycode('AP_SCROLL_MODE'), 0x7E5E);
+  assert.equal(v.nameOf(0x7E5E), 'AP_SCROLL_MODE');
+  assert.equal(v.labelOf(0x7E5E), 'Scroll mode');
+  assert.equal(v.KEYS.find(k => k.code === 0x7E5E)?.group, 'Ploopy');
+  assert.equal(v.tdSupports(0x7E5E), true);
+  assert.equal(v.tdSupports(0x7E5E, 10), true);
+  assert.equal(v.tdSupports(0x7E5E, 9), false);
+  assert.equal(v.restorePlan({ custom: true, layers: [['AP_SCROLL_MODE']] }, 4, 8).map(x => x[3])[0], 0x7E5E);
 }
-// OS-aware keys work in tap dances and as key override replacements (app switching only in tap dances)
+// OS-aware keys work in tap dances; Hold-Chords (buttons, knobs, host modes) survive backup and restore
 for (const code of [0x7E1E, 0x7E40, 0x7E4A, 0x7E5D]) assert.equal(v.tdSupports(code), true, String(code));
 for (const k of v.KEYS.filter(k => k.group === 'Ploopy' || k.group === 'Special'))
   assert.equal(v.tdSupports(k.code), k.code > 1 && v.tdIndex(k.code) < 0, k.name);
@@ -413,20 +435,17 @@ for (const code of [0x4104, 0x2204, 0x5021, 0x5242, 0x5282, 0x52A2, 0x52C2, 0x52
   assert.ok(v.tdSupports(code), String(code));
   assert.equal(v.tdSupports(code, 7), false, String(code));
 }
-for (const code of [4, 0x4C, 0x0106, 0xD1, 0xD9, 0x7E1E, 0x7E40, 0x7E51, 0x7E5D]) assert.equal(v.koReplacementSupports(code), true, String(code));
-for (const code of [0, 1, 0x7E45, 0x7E46, 0x5701, 0x5222]) assert.equal(v.koReplacementSupports(code), false, String(code));
-assert.ok(v.KO_PRESETS.length);
-for (const p of v.KO_PRESETS) {
-  assert.ok(p.mods > 0 && p.mods <= 0x0F, p.name);
-  assert.ok(p.trigger > 1 && p.trigger < 0x2000, p.name);
-  assert.ok(v.koReplacementSupports(p.replacement), p.name);
-}
-{ // overrides that use OS-aware keys and tap dances survive a full backup and restore
+assert.deepEqual(v.unpackHostCfg(v.packHostCfg({ mode: 1, liveRelease: true, ballAction: 2 })), { mode: 1, liveRelease: true, ballAction: 2 });
+assert.deepEqual(v.unpackHostCfg(0b11111), { mode: 0, liveRelease: true, ballAction: 0 });
+{ // Hold-Chords using OS-aware keys, knob triggers and tap dances survive a full backup and restore
   const def = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./firmware/aplus-viam.json', import.meta.url)));
   const items = v.menuItems(def.menus), item = id => items.find(it => it.content[0] === id);
   const readAll = async dev => { const m = new Map(); for (const it of items) m.set(it.content[0], await v.readItem(dev, it)); return m; };
-  const want = { id_ap_mbo0_hold: 0, id_ap_mbo0_triggers: 0b100, id_ap_mbo0_out: 0x5703, id_ap_td2_tap: 0x7E4A, id_ap_td2_hold: 0x7E07, id_ap_td2_dtap: 0x770F, id_ap_td2_taphold: 0x7C01,
-    id_ap_ko0_trigger: 0x2A, id_ap_ko0_replacement: 0x7E51, id_ap_ko0_mods: 1 };
+  const want = { id_ap_hc0_hold: 0, id_ap_hc0_triggers: 0b100, id_ap_hc0_out: 0x5703,
+    id_ap_hc1_hold: 4, id_ap_hc1_triggers: 0x0400, id_ap_hc1_out: 0x7E4B,
+    id_ap_hc_host0: v.packHostCfg({ mode: 1 }), id_ap_hc_host4: v.packHostCfg({ mode: 2, ballAction: 1 }),
+    id_ap_hc_move_thresh: 8, id_ap_hc_unblock_ms: 300,
+    id_ap_td2_tap: 0x7E4A, id_ap_td2_hold: 0x7E07, id_ap_td2_dtap: 0x770F, id_ap_td2_taphold: 0x7C01 };
   const src = new v.FakeAPlus({ custom: true }), dst = new v.FakeAPlus({ custom: true });
   for (const [id, n] of Object.entries(want)) await v.writeItem(src, item(id), n);
   await v.writeKey(src, 0, 0, 1, 0x7E59);
@@ -441,6 +460,17 @@ for (const p of v.KO_PRESETS) {
   const got = await readAll(dst);
   for (const [id, n] of Object.entries(want)) assert.equal(got.get(id), n, id);
   assert.equal((await v.readDevice(dst)).keymap[0][1], 0x7E59);
+  // v9 backup importing retired KO/MBO keys skips them cleanly without error
+  const v9p = v.settingsPlan(def.menus, { ...file.settings, id_ap_ko0_trigger: 0x2A, id_ap_ko0_replacement: 0x4C,
+    id_ap_mbo0_hold: 0, id_ap_mbo0_triggers: 4, id_ap_mbo0_out: 0x7E4A }, await readAll(dst));
+  assert.equal(v9p.skipped, 5);
+  // v10 Hold-Chord and macOS scroll pace settings are skipped cleanly when restoring onto a v9 device
+  const v10OnV9 = v.settingsPlan(def.menus, { id_ap_hc0_hold: 0, id_ap_hc0_triggers: 4, id_ap_hc0_out: 0x7E4A, id_ap_mac_pace: 60, id_ap_combo_term: 65 },
+    new Map([['id_ap_version', 9], ['id_ap_combo_term', 50]]));
+  assert.equal(v10OnV9.skipped, 4);
+  assert.deepEqual(v10OnV9.map(([it, val]) => [it.content[0], val]), [['id_ap_combo_term', 65]]);
+  assert.equal(v.settingsPlan(def.menus, { id_ap_hc0_hold: 0, id_ap_hc0_triggers: 4, id_ap_hc0_out: 0x7E4A, id_ap_mac_pace: 60 },
+    new Map([['id_ap_version', 10]])).skipped, 0);
 }
 
 // restorePlan: unknown cross-firmware names are skipped and counted, not thrown
@@ -452,9 +482,9 @@ for (const p of v.KO_PRESETS) {
   assert.deepEqual(p.map(x => x[3]), [0xD1, 4, 0, 0, 0, 0x5262]);
   // custom backup into stock: AP_*/OS_* unknown on stock, TD() dropped as foreign
   v.useFirmware(false);
-  const cb = { layers: [['MS_BTN1', 'AP_FLICK', 'OS_COPY', 'TD(0)', 'KC_B', 'NOT_A_KEY', 'KC_C', 'KC_D']], custom: true };
+  const cb = { layers: [['MS_BTN1', 'AP_FLICK', 'OS_COPY', 'TD(0)', 'AP_SCROLL_MODE', 'KC_B', 'NOT_A_KEY', 'KC_C']], custom: true };
   const q = v.restorePlan(cb, 1, 8);
-  assert.deepEqual(q.map(x => x[3]), [0xD1, 5, 6, 7]); assert.equal(q.skipped, 4);
+  assert.deepEqual(q.map(x => x[3]), [0xD1, 5, 6]); assert.equal(q.skipped, 5);
   // VIA file without a custom flag: only unknown names are skipped
   const vf = v.restorePlan({ layers: [['KC_A', 'BOGUS', 0x7E44]] }, 1, 8);
   assert.equal(vf.length, 2); assert.equal(vf.skipped, 1);
@@ -467,15 +497,18 @@ assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map(v.mirrorCol), [5, 4, 3, 2, 1, 0, 7
 assert.equal(v.mirrorMask(0b00000001), 0b00100000);
 assert.equal(v.mirrorMask(0b01000010), 0b10010000);
 for (let n = 0; n < 256; n++) assert.equal(v.mirrorMask(v.mirrorMask(n)), n);
+assert.equal(v.mirrorTriggerMask(0x0101), 0x0420);
+assert.equal(v.mirrorTriggerMask(0x0200), 0x0800);
+for (let n = 0; n < 4096; n++) assert.equal(v.mirrorTriggerMask(v.mirrorTriggerMask(n)), n);
 // the left-hand diagram mirrors button positions exactly
 v.BUTTONS.forEach((b, c) => { const o = v.BUTTONS[v.mirrorCol(c)]; assert.deepEqual([o.x, o.y, o.w, o.h], [4.75 - b.x - b.w, b.y, b.w, b.h], b.label); });
-assert.deepEqual([v.KO_COUNT, v.MBO_COUNT, v.COLOUR_COUNT, v.MBO_UNUSED], [8, 8, 16, 255]);
+assert.deepEqual([v.HC_COUNT, v.HOST_COUNT, v.COLOUR_COUNT, v.HC_UNUSED], [24, 8, 16, 255]);
 
-// FW v7 definition and VIA ids 143-150: wire sizes match keymap.c / aplus_dynamic.c
+// FW v10 definition and VIA ids 143-148, 151-154: wire sizes match keymap.c / aplus_dynamic.c
 {
   const def = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./firmware/aplus-viam.json', import.meta.url)));
   const items = v.menuItems(def.menus), ids = new Set(items.map(it => it.content[2]));
-  for (const gone of [11, 12, 13, 137, 61, 62, 63, 64, 65, 66, 67, 68]) assert.ok(!ids.has(gone), `retired id ${gone}`);
+  for (const gone of [11, 12, 13, 137, 61, 62, 63, 64, 65, 66, 67, 68, 149, 150]) assert.ok(!ids.has(gone), `retired id ${gone}`);
   for (const id of [70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 85, 86, 87, 239, 243, 244, 246]) assert.ok(!ids.has(id));
   const delay = items.find(it => it.content[0] === 'id_taskswitch_delay');
   assert.deepEqual(delay.options, [0, 10000]);
@@ -485,10 +518,12 @@ assert.deepEqual([v.KO_COUNT, v.MBO_COUNT, v.COLOUR_COUNT, v.MBO_UNUSED], [8, 8,
     await v.writeItem(demo, delay, ms);
     assert.equal(await v.readItem(demo, delay), ms);
   }
-  for (let id = 144; id <= 150; id++) assert.ok(ids.has(id), `id ${id}`);
+  for (const id of [144, 145, 146, 147, 148, 151, 152, 153, 154]) assert.ok(ids.has(id), `id ${id}`);
   assert.equal(items.filter(it => it.content[2] === 143).length, v.COLOUR_COUNT);
-  assert.equal(items.filter(it => it.content[2] === 149).length, v.KO_COUNT * 4);
-  assert.equal(items.filter(it => it.content[2] === 150).length, v.MBO_COUNT * 4);
+  assert.equal(items.filter(it => it.content[2] === 151).length, v.HC_COUNT * 4);
+  assert.equal(items.filter(it => it.content[2] === 152).length, v.HOST_COUNT);
+  assert.equal(items.filter(it => it.content[2] === 153).length, 1);
+  assert.equal(items.filter(it => it.content[2] === 154).length, 1);
   assert.deepEqual(def.customKeycodes.slice(11, 13).map(k => [k.title, k.shortName]), [['(unused)', '-'], ['(unused)', '-']]);
   v.useFirmware(true, def.customKeycodes);
   assert.ok(![0x7E0B, 0x7E0C].some(code => v.KEYS.some(k => k.code === code)), 'retired keys hidden');
@@ -499,15 +534,15 @@ assert.deepEqual([v.KO_COUNT, v.MBO_COUNT, v.COLOUR_COUNT, v.MBO_UNUSED], [8, 8,
   const legacy = v.restorePlan({custom:true, layers:[['Better DragSc Toggle', 'Task Switch Next', 0x7E06, 0x7E10, 0x7E1A]]}, 4, 8);
   assert.deepEqual(legacy.map(x => x[3]), [0x5700, 0x7E45, 0x7E46]);
   assert.equal(legacy.skipped, 2);
-  const migration = v.settingsPlan(def.menus, {id_ap_td0_hold: 0x7E02, id_ap_combo0_out: 0x7E05, id_ap_mbo0_out: 0x7E16}, new Map());
+  const migration = v.settingsPlan(def.menus, {id_ap_td0_hold: 0x7E02, id_ap_combo0_out: 0x7E05, id_ap_hc0_out: 0x7E16, id_ap_mbo0_out: 0x7E4A}, new Map());
   assert.deepEqual(migration.map(x => x[1]), [0x5700, 0x7E45]);
-  assert.equal(migration.skipped, 1);
+  assert.equal(migration.skipped, 2);
   assert.equal(v.labelOf(0x7E0D), 'Rotate-'); // later slots keep their numbers
   v.useFirmware(false);
-  const size = (id, field) => id === 143 ? 2 : id === 146 || id === 147 || (id === 149 && field < 2) || (id === 150 && field === 4) ? 2 : 1;
+  const size = (id, field) => id === 143 || id === 146 || id === 147 || id === 154 || (id === 151 && (field === 1 || field === 3)) ? 2 : 1;
   const f = new v.FakeAPlus({ custom: true }), wrote = new Map();
   let n = 0;
-  for (const it of items.filter(i => i.content[2] >= 143 && i.content[2] <= 150)) {
+  for (const it of items.filter(i => i.content[2] >= 143 && i.content[2] <= 154)) {
     const [name, , id, , field] = it.content;
     assert.equal(v.valueSize(it), size(id, field), name);
     const val = size(id, field) === 2 ? 0x0100 + n++ : 1;
@@ -517,11 +552,12 @@ assert.deepEqual([v.KO_COUNT, v.MBO_COUNT, v.COLOUR_COUNT, v.MBO_UNUSED], [8, 8,
   for (const [it, val] of wrote) assert.equal(await v.readItem(f, it), val, it.content[0]); // no slot overwrote another
   const fresh = new v.FakeAPlus({ custom: true }), get = name => v.readItem(fresh, items.find(it => it.content[0] === name));
   for (const [name, dflt] of [['id_ap_led_flags', 0x3F], ['id_ap_combo_mirror', 1], ['id_ap_tapping_term', 200], ['id_ap_quick_tap_term', 120],
-    ['id_ap_taphold_flags', 0], ['id_ap_ko0_layer', 255], ['id_ap_mbo0_hold', 255], ['id_ap_mbo7_layer', 255], ['id_ap_col15', 255]])
+    ['id_ap_taphold_flags', 0], ['id_ap_hc_move_thresh', 6], ['id_ap_hc_unblock_ms', 0], ['id_ap_hc_host0', 1], ['id_ap_hc_host1', 2],
+    ['id_ap_hc0_hold', 255], ['id_ap_hc23_layer', 255], ['id_ap_col15', 255]])
     assert.equal(await get(name), dflt, name);
 }
 
-// tap dance slot helpers (buttons, combos and mouse-button overrides share the 16 slots)
+// tap dance slot helpers (buttons, combos and hold-chords share the 16 slots)
 assert.equal(v.tdIndex(0x5700), -1);
 for (let i = 0; i < 16; i++) assert.equal(v.tdIndex(0x5701 + i), i);
 for (const code of [0x5711, 0, 4, 0x5262, 0x7E1B]) assert.equal(v.tdIndex(code), -1, String(code));
@@ -542,7 +578,7 @@ for (const code of [0, 1, 0x5701, 0x5710, 0x7710, 0x7E04, 0x7E0B, 0x7E0C, 0x7E20
   assert.equal(v.tdRefCount(km, vals, 0), 1);
   vals.set('id_ap_combo0_out', 0);
   assert.equal(v.tdRefCount(km, vals, 0), 0);
-  vals.set('id_ap_mbo0_out', 0x5702);
+  vals.set('id_ap_hc0_out', 0x5702);
   assert.equal(v.tdRefCount(km, vals, 1), 1);
   const full = [Array.from({ length: 8 }, (_, i) => 0x5701 + i)];
   const fvals = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`id_ap_combo${i}_out`, 0x5709 + i]));

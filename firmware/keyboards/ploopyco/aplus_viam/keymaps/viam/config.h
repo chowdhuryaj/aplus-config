@@ -3,12 +3,12 @@
 #include "common.h"
 
 // plodah's settings block lives at offset 0; the A+ block at APLUS_EE_OFFSET.
-// 512 B datablock + QMK core (~40 B) ends near 0x230; Via's keymap/macros follow it in the 4 KB RP2040 EEPROM.
-#define EECONFIG_USER_DATA_SIZE 512
+// 640 B datablock + QMK core (~40 B) ends near 0x2B0; Via's keymap/macros follow it in the 4 KB RP2040 EEPROM.
+#define EECONFIG_USER_DATA_SIZE 640
 #define APLUS_EE_OFFSET 96
-#define APLUS_DYN_OFFSET 128 // tap dances, combos, colours, key overrides, mouse-button overrides
+#define APLUS_DYN_OFFSET 128 // tap dances, combos, colours, hold-chords
 // Bump on any EEPROM layout change: QMK then reads zeros, the A+ magic fails and defaults load.
-#define EECONFIG_USER_DATA_VERSION 0xA7000006
+#define EECONFIG_USER_DATA_VERSION 0xA7000007
 
 #define TAPPING_TERM_PER_KEY
 #define QUICK_TAP_TERM_PER_KEY

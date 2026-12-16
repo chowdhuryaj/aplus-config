@@ -55,8 +55,10 @@ enum user_keycodes {
     OS_TAB_NEW, OS_TAB_NEXT, OS_TAB_PREV, OS_TAB_CLOSE, OS_WIN_CLOSE, OS_SEL_ALL,
     OS_DEL_WORD, OS_BSPC_WORD, OS_SEL_WORD, OS_WORD_LEFT, OS_WORD_RIGHT, OS_SEL_WORD_L, OS_SEL_WORD_R,
     OS_DEL_LINE, OS_BSPC_LINE, OS_SEL_LINE, OS_LINE_START, OS_LINE_END, OS_SEL_LINE_L, OS_SEL_LINE_R,
+    AP_SCROLL_MODE,
 };
 _Static_assert((uint16_t)OS_SEL_LINE_R == 0x7E5D, "OS keycode table out of sync with via.js");
+_Static_assert((uint16_t)AP_SCROLL_MODE == 0x7E5E, "AP_SCROLL_MODE out of sync with via.js");
 
 enum { TD_DRAGSCROLL };
 
@@ -181,12 +183,13 @@ typedef struct PACKED {
     uint8_t  flick_ways;      // rev 1: 0 = 8 directions, 1 = 4 (diagonals snap to the nearer axis)
     uint8_t  layer_timeout;   // rev 2: toggled layers clear after this many idle seconds, 0 = never
     uint8_t  led_flags;       // rev 4 (byte was the wiggle layer): LEDF_* action lighting bits
-    bool     combo_mirror;    // rev 4: combos and mouse-button overrides follow left-hand mirroring
+    bool     combo_mirror;    // rev 4: combos and hold-chords follow left-hand mirroring
     uint8_t  taphold_flags;   // rev 4: bit 0 permissive hold, 1 hold on other key press, 2 retro tapping
     uint16_t tapping_term;    // rev 4: tap-hold keys (LT/MT), 50-1000 ms; tap dances have their own
     uint16_t quick_tap_term;  // rev 4: 0-500 ms
+    uint8_t  mac_scroll_pace; // rev 5: min ms between discrete ticks on non-hires hosts like macOS (0 = off)
 } aplus_config_t;
-_Static_assert(sizeof(aplus_config_t) == 28, "append new fields and bump APLUS_CFG_REV");
+_Static_assert(sizeof(aplus_config_t) == 29, "append new fields and bump APLUS_CFG_REV");
 _Static_assert(sizeof(via_ploopystuff_config) <= APLUS_EE_OFFSET, "plodah block overlaps A+ block");
 _Static_assert(APLUS_EE_OFFSET + sizeof(aplus_config_t) <= APLUS_DYN_OFFSET, "A+ block overlaps tap dance block");
 
@@ -212,14 +215,15 @@ enum {
     id_ap_flick_ways,   // 135
     id_ap_layer_timeout, // 136
     id_ap_gesture_test = 138, // read-only: last flick for the page's tester (137 was the wiggle layer)
+    id_ap_mac_pace = 139,
     id_ap_led_flags = 144,
     id_ap_combo_mirror,   // 145
     id_ap_tapping_term,   // 146
     id_ap_quick_tap_term, // 147
-    id_ap_taphold_flags,  // 148 (149, 150: key overrides, mouse-button overrides in aplus_dynamic.c)
+    id_ap_taphold_flags,  // 148 (151-154: hold-chords in aplus_dynamic.c)
 };
-#define APLUS_FW_VERSION 9
-#define APLUS_CFG_REV 4
+#define APLUS_FW_VERSION 10
+#define APLUS_CFG_REV 5
 
 // Last stroke for the page's tester (Via 138): seq, direction (255 = too short), distance lo/hi,
 // flags (bit 0 one-shot flick from a tap dance tap, bit 1 4-way, bit 2 primary ball gesture).
@@ -248,6 +252,7 @@ static void ap_upgrade(void) {
         ap.tapping_term   = TAPPING_TERM;
         ap.quick_tap_term = 120;
     }
+    if (ap.cfg_rev < 5) ap.mac_scroll_pace = 45;
     ap.cfg_rev = APLUS_CFG_REV;
 }
 
@@ -255,7 +260,7 @@ void eeconfig_init_aplus(void) {
     ap = (aplus_config_t){
         .magic = APLUS_MAGIC, .left_handed = false, .led_brightness = 4, .hires = 0,
         .div_v = 2, .div_h = 1,
-        .lowres_tick = 160, .key_tick = 240,
+        .lowres_tick = 240, .key_tick = 240,
         .invert_l = false, .invert_r = false, .flick_threshold = POINTING_DEVICE_GESTURES_THRESHOLD,
         .drag_lines = false, .orientation = 0,
     };
@@ -351,6 +356,7 @@ void aplus_via_set(uint8_t id, uint8_t *d) {
         case id_ap_tapping_term: ap.tapping_term = MIN(MAX(u16(d), 50), 1000); break;
         case id_ap_quick_tap_term: ap.quick_tap_term = MIN(u16(d), 500); break;
         case id_ap_taphold_flags: ap.taphold_flags = d[0] & 7; break;
+        case id_ap_mac_pace: ap.mac_scroll_pace = MIN(d[0], 120); break;
         default: return;
     }
     ap_save(); // small block; Via's separate save only covers plodah's block
@@ -380,6 +386,7 @@ void aplus_via_get(uint8_t id, uint8_t *d) {
         case id_ap_tapping_term: put16(d, ap.tapping_term); break;
         case id_ap_quick_tap_term: put16(d, ap.quick_tap_term); break;
         case id_ap_taphold_flags: d[0] = ap.taphold_flags; break;
+        case id_ap_mac_pace: d[0] = ap.mac_scroll_pace; break;
         case id_ap_gesture_test: memcpy(d, gesture_test, sizeof(gesture_test)); break;
         case id_ap_version: d[0] = APLUS_FW_VERSION; break;
         case 0: d[0] = VIA_FIRMWARE_VERSION; break; // plodah's menus read this as id_firmware_version
@@ -489,6 +496,30 @@ static void flick_release(void) {
     flick_set(FLICK_OFF);
 }
 
+uint16_t ap_flick_threshold(void) { return ap.flick_threshold; }
+static bool hc_drag_was_toggled;
+void ap_hc_drag_set(bool on) {
+    if (on) {
+        hc_drag_was_toggled = ds_state.toggled;
+        better_dragscroll_momentary(true);
+    } else if (hc_drag_was_toggled) {
+        hc_drag_was_toggled = false;
+        better_dragscroll_set_toggled(true);
+    } else {
+        better_dragscroll_momentary(false);
+    }
+}
+void ap_hc_flick_led(bool on) { rgblight_set_layer_state(LED_GESTURE, on || flick_mode != FLICK_OFF); }
+void ap_hc_flick_fire_vec(int32_t x, int32_t y) {
+    uint8_t  dir  = flick_dir(x, y);
+    uint16_t dist = isqrt32((uint32_t)(x * x + y * y));
+    flick_record(dir, dist, 0);
+    tap_virtual(1, dir);
+    if (ap.led_flags & LEDF_FLICK) blink(1);
+}
+
+static void ap_toggle_scroll_mode(void);
+
 // Custom keys supported inside tap dance slots (aplus_dynamic.c).
 // AP_FLICK on Hold/Tap+Hold acts as FLICK_HOLD until release; on Tap/Double-Tap arms one stroke (FLICK_LIVE).
 bool ap_td_custom(uint16_t kc, bool down, bool held) {
@@ -499,6 +530,10 @@ bool ap_td_custom(uint16_t kc, bool down, bool held) {
         return true;
     }
     if (down) better_dragscroll_end_on_keypress();
+    if (kc == AP_SCROLL_MODE) {
+        if (down) ap_toggle_scroll_mode();
+        return true;
+    }
     if (kc != AP_FLICK) return ap_os_exec(kc, down);
     if (down) flick_set(held ? FLICK_HOLD : FLICK_LIVE);
     else flick_release();
@@ -518,6 +553,11 @@ static bool primary_gestures_active(uint8_t top_layer) {
 
 // Called with the rotated ball (after ap_orient_report), so directions need no orientation fix-up.
 void ap_motion_task(report_mouse_t *r) {
+    report_mouse_t live = pointing_device_get_report();
+    if (live.x || live.y || live.h || live.v) {
+        live.x = live.y = live.h = live.v = 0;
+        pointing_device_set_report(live);
+    }
     if (layer_changed) {
         layer_changed = false;
         led_update_better_dragscroll(host_keyboard_led_state());
@@ -527,6 +567,7 @@ void ap_motion_task(report_mouse_t *r) {
         ap_activity = ap_motion_t = timer_read32();
         ap_moved = true;
     }
+    if (ap_hc_motion_task(r)) return;
     // A held flick whose button is no longer down (missed release, USB resume clearing keys) ends here.
     if (flick_mode == FLICK_HOLD && !matrix_get_row(0)) flick_release();
     if (flick_mode == FLICK_LIVE && timer_elapsed32(flick_t) >= ap.flick_window * 100UL)
@@ -606,12 +647,12 @@ static void app_release(void) {
     app_mod = 0;
 }
 
-bool ap_os_ko_ok(uint16_t kc) {
+bool ap_os_repeat_ok(uint16_t kc) {
     if (kc == OS_DESK_NEXT || kc == OS_DESK_PREV) return true;
     return kc >= OS_COPY && kc <= OS_SEL_LINE_R && kc != OS_APP_NEXT && kc != OS_APP_PREV;
 }
 
-// Every OS_* keycode, from a key, tap dance or key override. false = not one of them.
+// Every OS_* keycode, from a key, tap dance or hold-chord. false = not one of them.
 bool ap_os_exec(uint16_t kc, bool down) {
     switch (kc) {
         case OS_APP_NEXT:
@@ -692,7 +733,6 @@ bool process_record_aplus(uint16_t keycode, keyrecord_t *record) {
     ap_activity = timer_read32();
     // A click or any other key picks the highlighted app. Flick (or a tap dance that may hold Flick) does not.
     if (down && keycode != OS_APP_NEXT && keycode != OS_APP_PREV && keycode != AP_FLICK && !IS_QK_TAP_DANCE(keycode)) app_release();
-    if (!ap_ko_process(keycode, record)) return false; // a key override replaced this key
     if (ap_os_exec(keycode, down)) return false;
     switch (keycode) {
         case KB_DPI_CONFIG: // ploopyco.c already cycled; show the step
@@ -715,6 +755,9 @@ bool process_record_aplus(uint16_t keycode, keyrecord_t *record) {
                 aplus_via_set(id_ap_led_brightness, &v);
             }
             return false;
+        case AP_SCROLL_MODE:
+            if (down) ap_toggle_scroll_mode();
+            return false;
         case MS_WHLU:
         case MS_WHLD:
         case MS_WHLL:
@@ -729,15 +772,35 @@ bool process_record_aplus(uint16_t keycode, keyrecord_t *record) {
 
 /* ---------- Knobs ---------- */
 
+#define WHEEL_POLL_MS       4    // ~250 Hz (TMAG5273 32x avg conversion is ~2.4 ms)
+#define WHEEL_REST_DEADBAND 16   // ~1.0° from rest before scrolling starts (kills ±2-3 Hall jitter)
+#define WHEEL_REV_DEADBAND  6    // ~0.375° bounce filter on immediate direction reversal
+#define WHEEL_IDLE_RESET_MS 200  // clear partial accumulators & re-anchor rest after 200 ms quiet
+#define WHEEL_MAX_DELTA     1440 // 90° in 4 ms is physically impossible -> I2C glitch guard
+
 typedef struct {
     uint8_t  addr;
-    uint16_t position, deadzone_center;
+    uint16_t position, rest_pos;
+    bool     resting;
     uint32_t idle;
-    int32_t  tick_acc;  // low-res notch / key tick accumulator
-    int32_t  smooth_acc;
+    uint32_t last_tick_t;
+    int32_t  tick_acc;   // discrete notch / key tick accumulator
+    int32_t  smooth_acc; // hi-res smooth accumulator
+    int16_t  rev_acc;    // micro-bounce accumulator on direction reversal
+    uint16_t last_kc;
+    uint8_t  last_host;
+    int8_t   last_dir;
 } wheel_t;
-static wheel_t wheels[2] = {{.addr = TMAG5273_D0_I2C_ADDRESS}, {.addr = TMAG5273_D1_I2C_ADDRESS}};
+static wheel_t wheels[2] = {{.addr = TMAG5273_D0_I2C_ADDRESS, .resting = true, .last_host = AP_HC_UNUSED},
+                            {.addr = TMAG5273_D1_I2C_ADDRESS, .resting = true, .last_host = AP_HC_UNUSED}};
 static uint32_t last_read = 0;
+
+static void ap_toggle_scroll_mode(void) {
+    uint8_t v = ap.hires == 2 ? 0 : 2;
+    aplus_via_set(id_ap_hires, &v);
+    for (uint8_t i = 0; i < 2; i++) wheels[i].tick_acc = wheels[i].smooth_acc = wheels[i].rev_acc = 0;
+    blink(v == 2 ? 1 : 2);
+}
 
 static bool is_wheel_kc(uint16_t kc) { return kc >= MS_WHLU && kc <= MS_WHLR; }
 
@@ -752,48 +815,116 @@ static void add_scroll(report_mouse_t *r, uint16_t kc, int16_t amount) {
 }
 
 static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
-    wheel_t *wh = &wheels[w];
+    wheel_t *wh  = &wheels[w];
     uint16_t raw = tmag5273_get_angle(wh->addr);
     if (raw >= TMAG5273_MAX_SENSOR_VALUE) return; // failed I2C read leaves junk
-    int16_t dz = calculate_deadzone_distance(raw, &wh->deadzone_center);
     int16_t delta = calculate_wheel_delta(raw, wh->position);
-    wh->position = raw;
-    if ((w == 0 && ap.invert_l) || (w == 1 && ap.invert_r)) delta = -delta;
+    wh->position  = raw;
+    if (abs(delta) > WHEEL_MAX_DELTA) {
+        wh->rest_pos = raw;
+        wh->resting  = true;
+        wh->tick_acc = wh->smooth_acc = wh->rev_acc = 0;
+        wh->last_dir = 0;
+        return;
+    }
+    bool inv = (w == 0 && ap.invert_l) || (w == 1 && ap.invert_r);
+    if (inv) delta = -delta;
 
-    // Same jitter guard as Ploopy: after a quiet spell, re-centre the deadzone once.
-    if (abs(delta) > 2) wh->idle = 0;
-    else if (wh->idle < TMAG5273_DEADZONE_PROTECTOR_TIMEOUT) wh->idle += elapsed;
-    if (wh->idle >= TMAG5273_DEADZONE_PROTECTOR_TIMEOUT && wh->idle < TMAG5273_DEADZONE_PROTECTOR_TIMEOUT * 2) {
-        wh->deadzone_center = wh->position;
-        wh->idle = TMAG5273_DEADZONE_PROTECTOR_TIMEOUT * 4;
+    // Idle tracking: while resting, stay locked against ±2-3 Hall jitter; while active, track 6-count motion
+    // so very slow deliberate turns keep scrolling, and re-anchor once after 200 ms quiet.
+    if (wh->resting) {
+        if (abs(delta) > 2 || (wh->idle >= WHEEL_IDLE_RESET_MS * 2 && abs(calculate_wheel_delta(raw, wh->rest_pos)) >= 4))
+            wh->idle = 0;
+        else if (wh->idle < WHEEL_IDLE_RESET_MS) wh->idle += elapsed;
+    } else {
+        if (abs(delta) > 2 || abs(calculate_wheel_delta(raw, wh->rest_pos)) >= 6) {
+            wh->idle     = 0;
+            wh->rest_pos = raw;
+        } else if (wh->idle < WHEEL_IDLE_RESET_MS) {
+            wh->idle += elapsed;
+        }
+    }
+    if (wh->idle >= WHEEL_IDLE_RESET_MS && wh->idle < WHEEL_IDLE_RESET_MS * 2) {
+        wh->rest_pos = raw;
+        wh->resting  = true;
+        wh->tick_acc = wh->smooth_acc = wh->rev_acc = 0;
+        wh->last_dir = 0;
+        wh->idle     = WHEEL_IDLE_RESET_MS * 2;
+    }
+    // As stock: no scrolling while this knob's own button is pressed.
+    if (matrix_is_on(0, 6 + w)) {
+        wh->tick_acc = wh->smooth_acc = wh->rev_acc = 0;
+        wh->rest_pos = raw;
+        wh->resting  = true;
+        wh->last_dir = 0;
+        return;
     }
     if (delta == 0) return;
-    // As stock: no scrolling while this knob's own button is pressed.
-    if (matrix_is_on(0, 6 + w)) { wh->tick_acc = wh->smooth_acc = 0; return; }
+
+    if (wh->resting) {
+        int16_t rest_off = calculate_wheel_delta(raw, wh->rest_pos);
+        if (inv) rest_off = -rest_off;
+        if (abs(rest_off) < WHEEL_REST_DEADBAND) return;
+        wh->resting  = false;
+        wh->rest_pos = raw;
+        wh->idle     = 0;
+    }
+
+    int8_t dir = delta > 0 ? 1 : -1;
+    if (wh->last_dir != 0 && dir != wh->last_dir) {
+        wh->rev_acc += delta;
+        if (abs(wh->rev_acc) < WHEEL_REV_DEADBAND) return;
+        delta       = wh->rev_acc;
+        wh->rev_acc = 0;
+    } else {
+        wh->rev_acc = 0;
+    }
 
     // Positive delta = "down" key (col 1 / 3), negative = "up" key (col 0 / 2).
-    uint8_t  col = w * 2 + (delta > 0);
-    uint16_t kc  = virtual_keycode(2, col);
+    uint8_t  col     = w * 2 + (delta > 0);
+    uint8_t  hc_kcol = (is_swap_hands_on() && ap_combo_mirror()) ? (col ^ 2) : col;
+    uint8_t  hc_host = AP_HC_UNUSED;
+    uint16_t hc_kc   = ap_hc_knob_lookup(hc_kcol, &hc_host);
+    bool     from_hc = hc_kc != KC_NO;
+    uint16_t kc      = from_hc ? hc_kc : virtual_keycode(2, col);
     if (kc == KC_NO) return;
-    // Direction change resets partial ticks so a reversal responds at once.
-    if ((wh->tick_acc > 0) != (delta > 0)) wh->tick_acc = 0;
+    // Reset accumulators when effective binding, host, or direction changes.
+    if (kc != wh->last_kc || hc_host != wh->last_host || dir != wh->last_dir) {
+        wh->tick_acc = wh->smooth_acc = 0;
+        wh->last_kc   = kc;
+        wh->last_host = hc_host;
+        wh->last_dir  = dir;
+    }
 
     if (is_wheel_kc(kc)) {
         bool smooth = ap.hires == 1 || (ap.hires == 0 && host_hires());
         if (smooth) {
-            if (dz > TMAG5273_WHEEL_DEADZONE - 10 || dz < -TMAG5273_WHEEL_DEADZONE + 10) {
-                bool vertical = kc == MS_WHLU || kc == MS_WHLD;
-                wh->smooth_acc += abs(delta);
-                uint8_t div = vertical ? ap.div_v : ap.div_h;
-                add_scroll(r, kc, wh->smooth_acc / div);
+            bool vertical = kc == MS_WHLU || kc == MS_WHLD;
+            wh->smooth_acc += abs(delta);
+            uint8_t div = vertical ? ap.div_v : ap.div_h;
+            int16_t amt = sat16(wh->smooth_acc / div);
+            if (amt) {
+                add_scroll(r, kc, amt);
+                if (from_hc) ap_hc_knob_commit(hc_host, false);
                 wh->smooth_acc %= div;
             }
         } else {
             wh->tick_acc += delta;
-            for (uint8_t n = 0; abs(wh->tick_acc) >= ap.lowres_tick; n++) {
-                if (n == 4) { wh->tick_acc = 0; break; }
-                add_scroll(r, kc, notch());
-                wh->tick_acc += wh->tick_acc > 0 ? -(int32_t)ap.lowres_tick : ap.lowres_tick;
+            int32_t step = ap.lowres_tick;
+            if (abs(wh->tick_acc) >= step) {
+                uint8_t pace = host_hires() ? 0 : ap.mac_scroll_pace;
+                if (!pace || timer_elapsed32(wh->last_tick_t) >= pace) {
+                    add_scroll(r, kc, notch());
+                    wh->last_tick_t = timer_read32();
+                    if (from_hc) ap_hc_knob_commit(hc_host, false);
+                    wh->tick_acc += wh->tick_acc > 0 ? -step : step;
+                    int32_t cap = pace ? (step / 2) : (step * 2);
+                    if (wh->tick_acc > cap) wh->tick_acc = cap;
+                    else if (wh->tick_acc < -cap) wh->tick_acc = -cap;
+                } else {
+                    if (wh->tick_acc > step) wh->tick_acc = step;
+                    else if (wh->tick_acc < -step) wh->tick_acc = -step;
+                }
             }
         }
         return;
@@ -801,7 +932,12 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
     wh->tick_acc += delta;
     for (uint8_t n = 0; abs(wh->tick_acc) >= ap.key_tick; n++) {
         if (n == 4) { wh->tick_acc = 0; break; } // a jump this big is a glitch, not a turn
-        tap_virtual(2, col);
+        if (from_hc) {
+            ap_hc_knob_commit(hc_host, true);
+            ap_hc_knob_fire(kc);
+        } else {
+            tap_virtual(2, col);
+        }
         wh->tick_acc += delta > 0 ? -(int32_t)ap.key_tick : ap.key_tick;
     }
 }
@@ -842,11 +978,13 @@ report_mouse_t pointing_device_task_aplus(report_mouse_t r) {
         led_update_better_dragscroll(host_keyboard_led_state());
     }
     uint32_t elapsed = timer_elapsed32(last_read);
-    if (elapsed > 10) {
+    if (elapsed >= WHEEL_POLL_MS) {
         last_read = timer_read32();
         wheel_task(0, &r, elapsed);
         wheel_task(1, &r, elapsed);
     }
+    // Sync button bits in case a Smart unblock or Live early-release updated QMK's live report mid-task.
+    r.buttons = pointing_device_get_report().buttons;
     return r;
 }
 
@@ -962,7 +1100,8 @@ static void wheel_init(uint8_t w, pin_t power) {
     wait_us(370); // TMAG power-up time plus margin
     tmag5273_init_device(wheels[w].addr);
     wait_ms(20);
-    wheels[w].position = wheels[w].deadzone_center = tmag5273_get_angle(wheels[w].addr);
+    wheels[w].position = wheels[w].rest_pos = tmag5273_get_angle(wheels[w].addr);
+    wheels[w].resting  = true;
 }
 
 void keyboard_post_init_aplus(void) {
@@ -996,6 +1135,7 @@ void keyboard_post_init_aplus(void) {
     ap.taphold_flags &= 7;
     ap.tapping_term = MIN(MAX(ap.tapping_term, 50), 1000);
     ap.quick_tap_term = MIN(ap.quick_tap_term, 500);
+    ap.mac_scroll_pace = MIN(ap.mac_scroll_pace, 120);
     if (ap.left_handed) swap_hands_on();
     dyn_init();
 
