@@ -6,15 +6,18 @@ Usage:
   ./firmware/flash.py --build      # Build firmware/aplus-viam.uf2 first, then flash
   ./firmware/flash.py --stock      # Flash firmware/ploopy-stock.uf2
   ./firmware/flash.py --serve      # Run localhost companion server (127.0.0.1:18427) for the web configurator
+  ./firmware/flash.py --restore    # Write the newest firmware/backups/backup-*.json back to the A+ (or --restore FILE)
 """
 
 from __future__ import annotations
 
 import argparse
 import errno
+import hmac
 import json
 import mimetypes
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -41,8 +44,15 @@ CUSTOM_ROWS = 4
 HERE = Path(__file__).resolve().parent
 DEFAULT_UF2 = HERE / "aplus-viam.uf2"
 STOCK_UF2 = HERE / "ploopy-stock.uf2"
-BACKUP_PATH = HERE / ".last-backup.json"
+BACKUP_DIR = HERE / "backups"
+BACKUP_GLOB = "backup-" + "[0-9]" * 8 + "-" + "[0-9]" * 6 + ".json"
+BACKUP_KEEP = 10
+LEGACY_BACKUP = HERE / ".last-backup.json"  # single-file backup written before the rolling ones
 DEFAULT_PORT = 18427
+MAX_BODY = 64 * 1024
+# Leading bytes of a VIA reply (command id included) that echo the request: value id, offset and size, layer/row/col.
+ECHO_LEN = {0x02: 2, 0x03: 2, 0x04: 4, 0x05: 4, 0x07: 3, 0x08: 3, 0x09: 2,
+            0x0E: 4, 0x0F: 4, 0x12: 4, 0x13: 4, 0x14: 3, 0x15: 3}
 RPI_VOLUMES = (Path("/Volumes/RPI-RP2"), Path("/Volumes/RPI-RP2 1"))
 
 
@@ -61,6 +71,42 @@ def find_rpi_rp2() -> Path | None:
         if (vol / "INFO_UF2.TXT").is_file():
             return vol
     return None
+
+
+def save_backup(backup: dict[str, Any]) -> Path:
+    """Write backup-YYYYMMDD-HHMMSS.json and keep the newest BACKUP_KEEP."""
+    BACKUP_DIR.mkdir(exist_ok=True)
+    path = BACKUP_DIR / time.strftime("backup-%Y%m%d-%H%M%S.json")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(backup))
+    tmp.replace(path)
+    for old in sorted(BACKUP_DIR.glob(BACKUP_GLOB))[:-BACKUP_KEEP]:
+        old.unlink()
+    return path
+
+
+def latest_backup() -> Path | None:
+    found = sorted(BACKUP_DIR.glob(BACKUP_GLOB))
+    return found[-1] if found else LEGACY_BACKUP if LEGACY_BACKUP.is_file() else None
+
+
+def check_backup(backup: Any) -> None:
+    """Raise ValueError unless this is a backup restore_backup can write without corrupting the A+."""
+    def is_bytes(v: Any) -> bool:
+        return isinstance(v, list) and all(type(x) is int and 0 <= x <= 255 for x in v)
+
+    if not isinstance(backup, dict):
+        raise ValueError("Backup is not a JSON object")
+    if type(backup.get("custom")) is not bool:
+        raise ValueError("Backup has no 'custom' flag")
+    for key, top in (("layers", LAYERS), ("rows", CUSTOM_ROWS)):
+        if type(backup.get(key)) is not int or not 1 <= backup[key] <= top:
+            raise ValueError(f"Backup has a bad '{key}' value")
+    for key in ("keymap_bytes", "macro_bytes"):
+        if not is_bytes(backup.get(key)):
+            raise ValueError(f"Backup '{key}' is not a list of bytes")
+    if len(backup["keymap_bytes"]) % 2:
+        raise ValueError("Backup keymap has an odd number of bytes (truncated file?)")
 
 
 def find_hid_path() -> bytes | None:
@@ -100,13 +146,25 @@ class APlusHid:
             raise RuntimeError(f"HID write failed: {self.dev.error()}")
         deadline = time.monotonic() + timeout_ms / 1000.0
         cmd_id = payload[0]
+        # Another program on the same A+ (a VIA tab) has its replies delivered to us too, so the first byte is not
+        # enough: a 0x12 reply for a different offset would be taken as ours.
+        echo = pkt[2 : 1 + ECHO_LEN.get(cmd_id, 1)]
+        refused: list[int] | None = None
         while True:
             rem = int((deadline - time.monotonic()) * 1000)
             if rem <= 0:
+                if refused is not None:
+                    # QMK leaves a refused command's bytes untouched. A firmware that does not still has its
+                    # refusal reported, after the timeout, instead of a "no reply" error.
+                    return refused
                 raise TimeoutError(f"No HID reply for command 0x{cmd_id:02X}")
             r = self.dev.read(32, timeout_ms=min(rem, 250))
-            if r and (r[0] == cmd_id or r[0] == 0xFF):
+            if not r or r[0] not in (cmd_id, 0xFF):
+                continue
+            if list(r[1 : 1 + len(echo)]) == echo:
                 return list(r)
+            if r[0] == 0xFF:
+                refused = list(r)
 
     def check(self, payload: list[int], timeout_ms: int = 1000) -> list[int]:
         r = self.cmd(payload, timeout_ms=timeout_ms)
@@ -161,6 +219,7 @@ class APlusHid:
         }
 
     def restore_backup(self, backup: dict[str, Any]) -> bool:
+        check_backup(backup)
         custom, rows = self.detect_rows()
         if custom != backup["custom"]:
             return False
@@ -288,7 +347,7 @@ def flash_once(
             if do_restore:
                 step("Backing up keymap and macros...")
                 backup = dev.read_backup()
-                BACKUP_PATH.write_text(json.dumps(backup))
+                step(f"Saved {save_backup(backup).name}")
             step("Rebooting A+ into bootloader...")
             try:
                 dev.jump_bootloader()
@@ -339,8 +398,24 @@ def flash_once(
     return {"ok": True, "steps": steps, "restored": restored, "elapsed_ms": elapsed_ms, "file": uf2.name}
 
 
-_flash_lock = threading.Lock()
-_hid_lock = threading.Lock()
+def restore_file(path: Path | None = None, log: Any = print) -> bool:
+    """--restore: write a saved backup (the newest when no file is given) to the connected A+."""
+    path = path or latest_backup()
+    if path is None:
+        raise FileNotFoundError(f"No backup found in {BACKUP_DIR}")
+    backup = json.loads(path.read_text())
+    check_backup(backup)
+    hid_path = find_hid_path()
+    if hid_path is None:
+        raise RuntimeError("Ploopy A+ not found. Plug it in and try again.")
+    with APlusHid(hid_path) as dev:
+        restored = dev.restore_backup(backup)
+    log(f"Restored {path.name}" if restored else f"Skipped {path.name}: it is from a different firmware layout")
+    return restored
+
+
+_flash_lock = threading.Lock()  # one flash at a time; taken before _hid_lock
+_hid_lock = threading.Lock()  # guards _hid_conn; a flash holds it from start to finish so /hid cannot reopen the A+
 _hid_conn: APlusHid | None = None
 
 
@@ -366,19 +441,20 @@ def _hid_cmd(payload: list[int], timeout_ms: int = 1000) -> list[int]:
             raise
 
 
-def serve(port: int, qmk_dir: Path | None) -> None:
+def make_server(port: int, qmk_dir: Path | None = None, token: str | None = None) -> ThreadingHTTPServer:
+    """The helper on 127.0.0.1:port (0 picks a free port). token: per-launch secret for callers that send no Origin."""
     site_root = HERE.parent.resolve()
     allowed_files = {DEFAULT_UF2.name: DEFAULT_UF2, STOCK_UF2.name: STOCK_UF2}
-
-    local_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-    allowed_origins = {f"http://{host}" for host in local_hosts} | {"https://chowdhuryaj.github.io"}
 
     class Handler(BaseHTTPRequestHandler):
         def parse_request(self) -> bool:
             if not super().parse_request():
                 return False
+            # Host must be this machine (DNS rebinding). An Origin, if sent, must be this server too: no other
+            # site, the hosted page included, gets CORS headers or any access to the helper.
+            hosts = {f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")}
             origin = self.headers.get("Origin")
-            if self.headers.get("Host") not in local_hosts or (origin is not None and origin not in allowed_origins):
+            if self.headers.get("Host") not in hosts or (origin is not None and origin not in {f"http://{h}" for h in hosts}):
                 self.send_error(403)
                 return False
             return True
@@ -386,24 +462,44 @@ def serve(port: int, qmk_dir: Path | None) -> None:
         def log_message(self, fmt: str, *args: Any) -> None:
             sys.stderr.write(f"[aplus-app] {fmt % args}\n")
 
-        def _cors(self) -> None:
-            origin = self.headers.get("Origin")
-            if origin in allowed_origins:
-                self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
-            self.send_header("Access-Control-Allow-Private-Network", "true")
+        def _token_ok(self) -> bool:
+            sent = self.headers.get("Authorization", "")
+            return bool(token) and hmac.compare_digest(sent.encode(), f"Bearer {token}".encode())
+
+        def _may_write(self) -> bool:
+            # Browsers send Origin on every POST, so a page must be the helper's own page.
+            # Callers that send no Origin (scripts, the macOS app) need the per-launch token.
+            return self.headers.get("Origin") == f"http://{self.headers.get('Host')}" or self._token_ok()
 
         def _json(self, code: int, body: dict[str, Any]) -> None:
             raw = json.dumps(body).encode()
             self.send_response(code)
-            self._cors()
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
+
+        def _body(self) -> dict[str, Any] | None:
+            """The request's JSON object. Replies 400 or 413 itself and returns None when the body is not acceptable."""
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if length < 0:
+                self._json(400, {"ok": False, "error": "Invalid Content-Length"})
+                return None
+            if length > MAX_BODY:
+                self._json(413, {"ok": False, "error": f"Request body over {MAX_BODY} bytes"})
+                return None
+            try:
+                req = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                req = None
+            if not isinstance(req, dict):
+                self._json(400, {"ok": False, "error": "Body must be a JSON object"})
+                return None
+            return req
 
         def _serve_static(self, url_path: str) -> None:
             rel = unquote(url_path.lstrip("/")) or "index.html"
@@ -420,17 +516,11 @@ def serve(port: int, qmk_dir: Path | None) -> None:
                 ctype = "application/json; charset=utf-8"
             raw = target.read_bytes()
             self.send_response(200)
-            self._cors()
             self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
-
-        def do_OPTIONS(self) -> None:
-            self.send_response(204)
-            self._cors()
-            self.end_headers()
 
         def do_GET(self) -> None:
             path = urlsplit(self.path).path
@@ -445,76 +535,118 @@ def serve(port: int, qmk_dir: Path | None) -> None:
                         "busy": _flash_lock.locked(),
                         "can_build": qmk is not None,
                         "files": [name for name, p in allowed_files.items() if p.is_file()],
+                        "token_ok": self._token_ok(),  # lets the macOS app tell the helper it started from another one
                     },
                 )
             self._serve_static(path)
 
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
-            if path == "/hid":
-                if _flash_lock.locked():
-                    return self._json(409, {"ok": False, "error": "Flash in progress"})
-                try:
-                    length = int(self.headers.get("Content-Length", "0"))
-                    req = json.loads(self.rfile.read(length) or b"{}")
-                    cmd = [int(x) & 0xFF for x in req.get("cmd", [])]
-                    if not cmd or len(cmd) > 32:
-                        return self._json(400, {"ok": False, "error": "Invalid HID command"})
-                    timeout_ms = 5000 if cmd[0] in (0x06, 0x10) else 1000
-                    res = _hid_cmd(cmd, timeout_ms=timeout_ms)
-                    return self._json(200, {"ok": True, "res": res})
-                except Exception as e:
-                    return self._json(500, {"ok": False, "error": str(e)})
+            if path not in ("/hid", "/hid/close", "/flash"):
+                return self._json(404, {"ok": False, "error": "Not found"})
+            if not self._may_write():
+                return self._json(403, {"ok": False, "error": "Only the helper's own page or its token may do this"})
+            req = self._body()
+            if req is None:
+                return
+            if path == "/flash":
+                return self._flash(req)
+            if _flash_lock.locked():
+                return self._json(409, {"ok": False, "error": "Flash in progress"})
             if path == "/hid/close":
                 with _hid_lock:
                     _hid_close()
                 return self._json(200, {"ok": True})
-            if path != "/flash":
-                return self._json(404, {"ok": False, "error": "Not found"})
+            try:
+                cmd = [int(x) & 0xFF for x in req.get("cmd") or []]  # masked, as the page's Uint8Array does for WebHID
+            except (TypeError, ValueError):
+                cmd = []
+            if not cmd or len(cmd) > 32:
+                return self._json(400, {"ok": False, "error": "Invalid HID command"})
+            try:
+                res = _hid_cmd(cmd, timeout_ms=5000 if cmd[0] in (0x06, 0x10) else 1000)
+                return self._json(200, {"ok": True, "res": res})
+            except Exception as e:
+                return self._json(500, {"ok": False, "error": str(e)})
+
+        def _flash(self, req: dict[str, Any]) -> None:
+            fname = req.get("file", DEFAULT_UF2.name)
+            if not isinstance(fname, str) or fname not in allowed_files:
+                return self._json(400, {"ok": False, "error": f"Unknown firmware: {fname}"})
             if not _flash_lock.acquire(blocking=False):
                 return self._json(409, {"ok": False, "error": "Flash already in progress"})
             try:
+                # Held until the flash and restore are done: a /hid request that got past the busy check waits
+                # here instead of reopening the A+ while it is being flashed.
                 with _hid_lock:
                     _hid_close()
-                length = int(self.headers.get("Content-Length", "0"))
-                req = json.loads(self.rfile.read(length) or b"{}")
-                fname = req.get("file", DEFAULT_UF2.name)
-                if fname not in allowed_files:
-                    return self._json(400, {"ok": False, "error": f"Unknown firmware: {fname}"})
-                do_build = bool(req.get("build", False)) and fname == DEFAULT_UF2.name
-                do_restore = bool(req.get("restore", True))
-                res = flash_once(allowed_files[fname], do_build=do_build, do_restore=do_restore, qmk_dir=qmk_dir)
+                    do_build = bool(req.get("build", False)) and fname == DEFAULT_UF2.name
+                    do_restore = bool(req.get("restore", True))
+                    res = flash_once(allowed_files[fname], do_build=do_build, do_restore=do_restore, qmk_dir=qmk_dir)
                 self._json(200, res)
             except Exception as e:
                 self._json(500, {"ok": False, "error": str(e)})
             finally:
                 _flash_lock.release()
 
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"A+ Config desktop server listening on http://127.0.0.1:{port} (Ctrl+C to stop)")
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+def serve(port: int, qmk_dir: Path | None, token: str | None = None, watch_stdin: bool = False) -> None:
+    srv = make_server(port, qmk_dir, token)
+    print(f"A+ Config desktop server listening on http://127.0.0.1:{srv.server_port} (Ctrl+C to stop)")
+
+    def stop(*_: Any) -> None:
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)  # the app quitting: leave through the cleanup below
+    def stop_at_stdin_eof() -> None:
+        # os.read, not sys.stdin: a thread blocked inside sys.stdin's lock makes Python abort (SIGABRT) at exit.
+        while os.read(0, 4096):
+            pass
+        srv.shutdown()
+
+    if watch_stdin:
+        # The app holds our stdin pipe open for as long as it lives, so end-of-file means it is gone, crash included.
+        threading.Thread(target=stop_at_stdin_eof, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         srv.server_close()
+        _flash_lock.acquire(timeout=60)  # let a running flash and restore finish
+        _hid_close()
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="One-click flasher for the Ploopy A+")
     ap.add_argument("--build", "-b", action="store_true", help="Build aplus-viam.uf2 first")
     ap.add_argument("--stock", action="store_true", help="Flash ploopy-stock.uf2 instead of custom firmware")
     ap.add_argument("--uf2", type=Path, help="Path to a .uf2 file to flash")
     ap.add_argument("--qmk", type=Path, help="Path to aplus-qmk checkout (for --build)")
     ap.add_argument("--no-restore", action="store_true", help="Do not restore keymap/macros after flashing")
+    ap.add_argument("--restore", nargs="?", type=Path, const=Path(), metavar="FILE",
+                    help="Write a saved backup to the A+ and exit (default: the newest in firmware/backups)")
     ap.add_argument("--notify", action="store_true", help="Show macOS notification on completion/error")
     ap.add_argument("--serve", action="store_true", help="Run localhost helper for the web configurator")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Helper port (default {DEFAULT_PORT})")
-    args = ap.parse_args()
+    ap.add_argument("--exit-with-parent", action="store_true",
+                    help="With --serve: stop when stdin closes (the macOS app holds it open while it runs)")
+    args = ap.parse_args(argv)
 
     if args.serve:
-        serve(args.port, args.qmk)
+        # APLUS_TOKEN: the macOS app's per-launch secret, passed in the environment so it stays out of `ps`.
+        serve(args.port, args.qmk, token=os.environ.get("APLUS_TOKEN") or None, watch_stdin=args.exit_with_parent)
         return 0
+
+    if args.restore is not None:
+        try:
+            restore_file(args.restore if args.restore != Path() else None)
+            return 0
+        except Exception as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 1
 
     uf2 = args.uf2 or (STOCK_UF2 if args.stock else DEFAULT_UF2)
     try:

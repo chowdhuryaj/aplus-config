@@ -5,7 +5,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     private var window: NSWindow!
     private var webView: WKWebView!
     private var serverProcess: Process?
+    private let serverStdin = Pipe() // held open for the app's whole life: the helper stops when it closes
     private let port: Int = 18427
+    // Per-launch secret for the helper this app starts. SystemRandomNumberGenerator is cryptographically secure.
+    private let token = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
 
     private func findRepoRoot() -> URL {
         var dir = Bundle.main.bundleURL.deletingLastPathComponent()
@@ -45,23 +48,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         let pyCandidates = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
         let py = pyCandidates.first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/usr/bin/python3"
         proc.executableURL = URL(fileURLWithPath: py)
-        proc.arguments = [script, "--serve", "--port", "\(port)"]
+        proc.arguments = [script, "--serve", "--port", "\(port)", "--exit-with-parent"]
         var env = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         env["PATH"] = "/opt/homebrew/bin:\(home)/.local/bin:/usr/local/bin:/usr/bin:/bin"
+        env["APLUS_TOKEN"] = token
         proc.environment = env
+        proc.standardInput = serverStdin
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
         do {
             try proc.run()
             serverProcess = proc
+        } catch {
+            NSLog("Failed to launch flash.py: \(error)")
+        }
+    }
+
+    /// Waits for the helper off the main thread, then loads the page and checks whose helper answered.
+    private func loadWhenServerIsUp() {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
             for _ in 0..<120 {
                 if serverReachable() { break }
                 Thread.sleep(forTimeInterval: 0.025)
             }
-        } catch {
-            NSLog("Failed to launch flash.py: \(error)")
+            DispatchQueue.main.async { [self] in
+                webView.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/")!, cachePolicy: .reloadIgnoringLocalCacheData))
+                verifyHelper()
+            }
         }
+    }
+
+    /// Only the helper this launch started knows the token. Any other one (a manual `flash.py --serve`, or one left
+    /// by an older build) still works for the page, but it is not ours to stop on quit, so the title says so.
+    private func verifyHelper() {
+        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/status")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            let status = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            if status?["token_ok"] as? Bool == true { return }
+            NSLog("The helper on port \(self.port) was not started by this launch of A+ Config")
+            DispatchQueue.main.async { self.window.title = "Ploopy A+ Config (helper not started by this app)" }
+        }.resume()
     }
 
     private func setupMenus() {
@@ -120,11 +148,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         webView.setValue(false, forKey: "drawsBackground")
         window.contentView = webView
 
-        if let url = URL(string: "http://127.0.0.1:\(port)/") {
-            webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
-        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        loadWhenServerIsUp()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -132,6 +158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // SIGTERM makes flash.py release the A+ and exit. If the app dies without getting here,
+        // the closed stdin pipe stops the helper instead (--exit-with-parent).
         if let proc = serverProcess, proc.isRunning {
             proc.terminate()
         }
@@ -173,12 +201,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
             decisionHandler(.download)
             return
         }
-        if let url = navigationAction.request.url, let host = url.host, host != "127.0.0.1", host != "localhost" {
-            NSWorkspace.shared.open(url)
+        // Only the helper's own pages load here. Web links open in the browser. Everything else (file:, custom
+        // schemes that would launch other apps) is dropped. Nothing is bundled as local HTML, so file: is never needed.
+        guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else {
             decisionHandler(.cancel)
             return
         }
-        decisionHandler(.allow)
+        if scheme == "http", url.host == "127.0.0.1" || url.host == "localhost", url.port == port {
+            decisionHandler(.allow)
+            return
+        }
+        if scheme == "about" { // about:blank and about:srcdoc frames carry no outside content
+            decisionHandler(.allow)
+            return
+        }
+        if scheme == "http" || scheme == "https" {
+            NSWorkspace.shared.open(url)
+        }
+        decisionHandler(.cancel)
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {

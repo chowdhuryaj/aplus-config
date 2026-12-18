@@ -2,7 +2,7 @@
 
 [Open A+ Config](https://chowdhuryaj.github.io/aplus-config/) in Chrome or Edge and click Connect A+. The web configurator uses WebHID for stock and custom firmware. Try the [custom demo](https://chowdhuryaj.github.io/aplus-config/?demo=custom) without a device.
 
-The web and macOS apps share the root `index.html`, `via.js`, VIA definition and UF2 files. GitHub Pages automatically publishes the repository root on every push to `master`. Edit the shared files once, run `node test.mjs`, and push. Reload the page after deployment. Local edits stay on your machine until pushed.
+The web and macOS apps share the root `index.html`, `via.js`, VIA definition and UF2 files. GitHub Pages automatically publishes the repository root on every push to `master`. Edit the shared files once, run `node test.mjs` (and `python3 -m pytest firmware/test_flash.py -q` after changing `firmware/flash.py`), and push. Reload the page after deployment. Local edits stay on your machine until pushed.
 
 ## macOS app
 
@@ -14,7 +14,7 @@ swiftc -O -framework Cocoa -framework WebKit desktop/main.swift -o "A+ Config.ap
 open "A+ Config.app"
 ```
 
-The wrapper starts the local USB helper. You can also run `./firmware/flash.py --serve` and open http://127.0.0.1:18427/. The hosted page can use the helper when the browser allows local network access. One-click flashing uses the local firmware file. Export a full backup in Device before flashing because the helper backs up only the keymap and macros.
+The wrapper starts the local USB helper. You can also run `./firmware/flash.py --serve` and open http://127.0.0.1:18427/. Only the helper's own page can use the helper: it refuses requests from any other site, the hosted page included, and scripts need the per-launch token the app sets in `APLUS_TOKEN`. The hosted page uses WebHID instead. One-click flashing uses the local firmware file. Export a full backup in Device before flashing because the helper backs up only the keymap and macros. It keeps its 10 newest backups in `firmware/backups/`, and `./firmware/flash.py --restore [file]` writes one back (the newest when no file is given).
 
 ## Features
 

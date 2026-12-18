@@ -1,5 +1,14 @@
 # Local device data and build products
 firmware/.last-backup.json
+firmware/backups/
 __pycache__/
+.pytest_cache/
 A+ Config.app/Contents/MacOS/
 .DS_Store
+
+# Local-only files: CAD exports (large binaries), slicer output, agent notes
+cad/
+result.json
+.claude/
+AGENTS.md
+HANDOFF-*.md
