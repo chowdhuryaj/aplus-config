@@ -305,7 +305,7 @@ ol.steps > li { margin-bottom: 12px; }
           <div class="row"><button id="freconnect">Reconnect</button></div>
           <div class="row hidden" id="frestore"><button id="frestorebtn" class="primary">Restore buttons and macros from before flashing</button></div></li>
       </ol>
-      <p id="fhelperhint" class="muted small">Tip: open <code>A+ Config.app</code> (or run <code>./firmware/flash.py --serve</code>) for one-click flashing without the drive picker.</p>
+      <p id="fhelperhint" class="muted small">Tip: open <code>A+ Config.app</code> (or run <code>./firmware/flash.py --serve</code> and open <code>http://127.0.0.1:18427/</code>) for one-click flashing without the drive picker.</p>
     </div>
   </section>
 </main>
@@ -365,7 +365,7 @@ class LocalHidDev {
   }
 }
 const isRealDev = d => d instanceof HidDev || d instanceof LocalHidDev;
-const HELPER_URL = (location.hostname === '127.0.0.1' || location.hostname === 'localhost') && location.port ? location.origin : 'http://127.0.0.1:18427';
+const HELPER_URL = location.protocol === 'http:' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost') && location.port ? location.origin : null;
 let helperInfo = null;
 
 async function connect() {
@@ -1699,7 +1699,8 @@ document.querySelectorAll('input[name=fw]').forEach(r => r.onchange = setDownloa
 setDownload();
 
 async function checkHelper() {
-  try {
+  if (!HELPER_URL) { helperInfo = null; }
+  else try {
     const r = await fetch(HELPER_URL + '/status', { signal: AbortSignal.timeout(500) });
     helperInfo = r.ok ? await r.json() : null;
   } catch { helperInfo = null; }
@@ -1717,6 +1718,7 @@ async function checkHelper() {
 }
 
 async function oneClickFlash(build) {
+  if (!HELPER_URL) return;
   const name = fwFile(), wasWebHid = dev instanceof HidDev, wasLocal = dev instanceof LocalHidDev;
   $('#foneclick').disabled = $('#fbuildflash').disabled = $('#topflash').disabled = true;
   try {
