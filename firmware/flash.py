@@ -39,7 +39,8 @@ USAGE = 0x61
 CHUNK = 28
 LAYERS = 8
 COLS = 8
-CUSTOM_ROWS = 4
+CUSTOM_ROWS = 2
+MAX_CUSTOM_ROWS = 4
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_UF2 = HERE / "aplus-viam.uf2"
@@ -99,7 +100,7 @@ def check_backup(backup: Any) -> None:
         raise ValueError("Backup is not a JSON object")
     if type(backup.get("custom")) is not bool:
         raise ValueError("Backup has no 'custom' flag")
-    for key, top in (("layers", LAYERS), ("rows", CUSTOM_ROWS)):
+    for key, top in (("layers", LAYERS), ("rows", MAX_CUSTOM_ROWS)):
         if type(backup.get(key)) is not int or not 1 <= backup[key] <= top:
             raise ValueError(f"Backup has a bad '{key}' value")
     for key in ("keymap_bytes", "macro_bytes"):
@@ -182,7 +183,7 @@ class APlusHid:
             return False, 1
         r = self.cmd([0x08, 0x00, 130])
         ver = r[3] if r[0] == 0x08 else 0
-        return True, (CUSTOM_ROWS if ver >= 6 else 3)
+        return True, (2 if ver >= 11 else 4 if ver >= 6 else 3)
 
     def read_backup(self) -> dict[str, Any]:
         custom, rows = self.detect_rows()
@@ -225,28 +226,55 @@ class APlusHid:
             return False
 
         src_rows = backup["rows"]
-        layers = backup["layers"]
+        src_layers = backup["layers"]
+        dst_layers = min(self.check([0x11])[1], LAYERS)
+        layers = min(src_layers, dst_layers)
         km_bytes: list[int] = backup["keymap_bytes"]
-        if rows != src_rows:
-            # Upgrade/downgrade custom row count (e.g. v5 3-row -> v6 4-row) by copying shared rows per layer.
+        ver = self.check([0x08, 0, 130])[3] if custom else 0
+        if rows != src_rows or dst_layers != src_layers:
+            # Map rows across firmware generations: v1-v10 stored knobs on row 2, v11 stores knobs on row 1.
             src_stride = src_rows * COLS * 2
             dst_stride = rows * COLS * 2
-            copy_n = min(src_stride, dst_stride)
+            row_bytes = COLS * 2
             remapped: list[int] = []
-            for l in range(layers):
-                chunk = km_bytes[l * src_stride : l * src_stride + copy_n]
-                remapped.extend(chunk)
-                remapped.extend([0] * (dst_stride - len(chunk)))
+            for l in range(dst_layers):
+                if l >= src_layers:
+                    remapped.extend([0] * dst_stride)
+                    continue
+                layer_src = km_bytes[l * src_stride : (l + 1) * src_stride]
+                if src_rows >= 3 and rows == 2:
+                    row0 = layer_src[:row_bytes]
+                    row_knobs = layer_src[2 * row_bytes : 3 * row_bytes]
+                    remapped.extend(row0 + [0] * (row_bytes - len(row0)))
+                    remapped.extend(row_knobs + [0] * (row_bytes - len(row_knobs)))
+                elif src_rows == 2 and rows >= 3:
+                    row0 = layer_src[:row_bytes]
+                    row_knobs = layer_src[row_bytes : 2 * row_bytes]
+                    remapped.extend(row0 + [0] * (row_bytes - len(row0)))
+                    remapped.extend([0] * row_bytes)
+                    remapped.extend(row_knobs + [0] * (row_bytes - len(row_knobs)))
+                    remapped.extend([0] * (dst_stride - 3 * row_bytes))
+                else:
+                    copy_n = min(src_stride, dst_stride)
+                    chunk = layer_src[:copy_n]
+                    remapped.extend(chunk + [0] * (dst_stride - len(chunk)))
             km_bytes = remapped
 
-        if custom and self.check([0x08, 0, 130])[3] >= 9:
+        if custom and ver >= 9:
             # Older custom images used separate drag keys and a manual task switcher.
             remap = {1: 0x5700, 2: 0x5700, 3: 0x5700, 5: 0x7E45, 6: 0x7E46,
                      **dict.fromkeys(range(16, 27), 0)}
+            if ver >= 11:
+                remap.update({0x09: 0, 0x0A: 0, 0x0D: 0, 0x0E: 0, 0x0F: 0, 0x1B: 0})
             km_bytes = km_bytes.copy()
             for i in range(0, len(km_bytes), 2):
+                code = (km_bytes[i] << 8) | km_bytes[i + 1]
                 if km_bytes[i] == 0x7E and km_bytes[i + 1] in remap:
                     km_bytes[i:i + 2] = remap[km_bytes[i + 1]].to_bytes(2, "big")
+                elif ver >= 11 and dst_layers == 1 and (
+                    0x4000 <= code < 0x5000 or 0x5200 <= code < 0x52A0 or 0x52C0 <= code < 0x5300
+                ):
+                    km_bytes[i:i + 2] = b"\x00\x00"
 
         for off in range(0, len(km_bytes), CHUNK):
             part = km_bytes[off : off + CHUNK]

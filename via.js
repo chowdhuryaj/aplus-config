@@ -1,7 +1,7 @@
 // A+ config: keycode tables, name <-> code, macro text <-> bytes, VIA protocol calls.
 // No DOM here, so test.mjs can run it in node. Keycode values are QMK's (VIA protocol 12+).
 
-export const VID = 0x5043, PID = 0x81DB, LAYERS = 8, COLS = 8, CUSTOM_ROWS = 4;
+export const VID = 0x5043, PID = 0x81DB, LAYERS = 8, COLS = 8, CUSTOM_ROWS = 2;
 
 // Buttons in matrix column order, positions from Ploopy's info.json (units).
 export const BUTTONS = [
@@ -15,8 +15,8 @@ export const BUTTONS = [
   { label: 'Knob right', x: 2.5, y: 4.5, w: 1.75, h: 1.5 },
 ];
 
-// Stock: layer 1 is the left-hand layout (Hand toggle turns it on). Custom: left-hand mode mirrors every layer, layer 1 is free.
-export const layerNames = custom => [custom ? 'Base' : 'Right-hand', custom ? 'Layer 1' : 'Left-hand', 'Control', 'Layer 3', 'Layer 4', 'Layer 5', 'Layer 6', 'Layer 7'];
+// Stock: layer 1 is the left-hand layout (Hand toggle turns it on). Custom v11: 1 flat layer mirrored by left-hand mode.
+export const layerNames = custom => custom ? ['Base'] : ['Right-hand', 'Left-hand', 'Control', 'Layer 3', 'Layer 4', 'Layer 5', 'Layer 6', 'Layer 7'];
 export const LAYER_NAMES = layerNames(false);
 
 // [code, QMK name, label, group, tip?]
@@ -107,26 +107,15 @@ const OS_KEYS = [[0x7E40, 'OS_COPY', 'Copy', 'Copy (Cmd/Ctrl)'], [0x7E41, 'OS_PA
 const DRAG_TD_KEY = [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle (any click exits and passes through), hold for momentary'];
 const SCROLL_MODE_KEY = [0x7E5E, 'AP_SCROLL_MODE', 'Scroll mode', 'Toggle smooth hi-res vs discrete notch scrolling on Windows/Linux (1 blink = discrete, 2 blinks = smooth)'];
 
-// One-click flick sets (custom firmware): matrix row 1, columns in this order. Unlisted directions get KC_NO.
-export const FLICK_DIRS = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
-export const FLICK_PRESETS = {
-  '4-way arrows': { N: 'KC_UP', S: 'KC_DOWN', W: 'KC_LEFT', E: 'KC_RGHT' },
-  'Zoom (Auto OS)': { N: 'OS_ZOOM_IN', S: 'OS_ZOOM_OUT', W: 'OS_ZOOM_RST' },
-  'App switch (OS)': { W: 'OS_APP_PREV', E: 'OS_APP_NEXT' },
-  'Browser (Windows)': { W: 'A(KC_LEFT)', E: 'A(KC_RGHT)', N: 'C(KC_T)', S: 'C(KC_W)' }, // back, forward, new tab, close tab
-  'Media': { N: 'KC_VOLU', S: 'KC_VOLD', W: 'KC_MPRV', E: 'KC_MNXT' },
-};
-export const flickPreset = name => FLICK_DIRS.map(d => parseKeycode(FLICK_PRESETS[name][d] ?? 'KC_NO'));
-
 let byCode, byName;
 export const TD_COUNT = 16, COMBO_COUNT = 16, COMBO_GLOBAL = 255;
-export const HC_COUNT = 24, HOST_COUNT = 8, COLOUR_COUNT = 16, HC_UNUSED = 255;
+export const HC_COUNT = 24, HOST_COUNT = 8, COLOUR_COUNT = 8, HC_UNUSED = 255;
 export const HC_MODES = [
   { id: 1, name: 'Smart', label: 'Smart (Move-Unblock)', tip: 'Buffers click briefly; unblocks on ball roll (staying armed for mid-drag chords) or skips click if a chord fires.' },
   { id: 0, name: 'Live', label: 'Live (Pass-Through)', tip: 'Sends press immediately (0 ms lag). Best for rapid clicking/dragging; stays armed for mid-drag chords.' },
-  { id: 2, name: 'Deferred', label: 'Deferred (Tap-on-Release)', tip: 'Holds press until release; skips click if a chord or ball action fires. Blocks dragging on this button.' },
+  { id: 2, name: 'Deferred', label: 'Deferred (Tap-on-Release)', tip: 'Holds press until release; skips click if a chord or drag fires. Blocks normal dragging on this button.' },
 ];
-export const HC_BALL_ACTIONS = [[0, 'Normal cursor'], [1, 'Drag scroll'], [2, 'Flick gestures']];
+export const HC_BALL_ACTIONS = [[0, 'Normal cursor'], [1, 'Drag scroll']];
 export const HC_KNOB_NAMES = ['Knob L ↑', 'Knob L ↓', 'Knob R ↑', 'Knob R ↓'];
 export const packHostCfg = ({ mode = 0, liveRelease = false, ballAction = 0 } = {}) =>
   (mode & 3) | (liveRelease ? 4 : 0) | ((ballAction & 3) << 3);
@@ -147,9 +136,19 @@ export const tdIndex = code => code >= 0x5701 && code <= 0x5700 + TD_COUNT ? cod
 export const OS_USER_FIRST = 0x7E40, OS_USER_LAST = 0x7E5D;
 export const isOsKeycode = code => code === 0x7E1E || code === 0x7E1F || (code >= OS_USER_FIRST && code <= OS_USER_LAST);
 // Match td_event in aplus_dynamic.c. TD(0) resolves directly to drag scroll.
-// Retired Ploopy slots, transparent keys and nested configurable dances have no action.
-export function tdSupports(code, version = 10) {
+// v11 removes AP_FLICK, Sniper B, PMW_* rotation keys, LT/MT, and layer keys from tap dances.
+export function tdSupports(code, version = 11) {
   if (!Number.isInteger(code) || code < 2 || code > 0xFFFF) return false;
+  if (version >= 11) {
+    if (code < 0x2000 || isOsKeycode(code)) return true;
+    return (code >= 0x52A0 && code <= 0x52BF) ||
+      (code >= 0x5600 && code <= 0x5700) ||
+      (code >= 0x7700 && code <= 0x770F) ||
+      [0x7C00, 0x7C01, 0x7C03].includes(code) ||
+      code === 0x7E00 || code === 0x7E07 || code === 0x7E08 ||
+      code === 0x7E1C || code === 0x7E1D ||
+      code === 0x7E5E;
+  }
   if (code < 0x2000 || [0x5200, 0x5220, 0x5260].includes(code & ~0x1F) || code === 0x7E1B || isOsKeycode(code)) return true;
   if (version < 8) return false;
   return code <= 0x52FF || (code >= 0x5600 && code <= 0x5700) ||
@@ -431,12 +430,15 @@ export async function detectVersion(dev) {
   return r[0] === 0x08 ? r[3] : 0;
 }
 
-// rows omitted: detect custom firmware (4 rows in v6+, 3 rows in v1-v5) vs stock (1 row). keymap[layer] is flat, index row*8+col.
+// rows omitted: detect custom firmware (2 rows in v11+, 4 in v6-v10, 3 in v1-v5) vs stock (1 row).
 export async function readDevice(dev, rows) {
   const p = await check(dev, [0x01]);
   const protocol = p[1] << 8 | p[2];
   const custom = rows ? rows > 1 : !!(await detectCustom(dev));
-  if (rows == null) rows = custom ? ((await detectVersion(dev)) >= 6 ? CUSTOM_ROWS : 3) : 1;
+  if (rows == null) {
+    const ver = custom ? await detectVersion(dev) : 0;
+    rows = !custom ? 1 : ver >= 11 ? CUSTOM_ROWS : ver >= 6 ? 4 : 3;
+  }
   const layers = Math.min((await check(dev, [0x11]))[1], LAYERS);
   const keymap = await readKeymap(dev, layers, rows);
   const macroCount = (await check(dev, [0x0C]))[1];
@@ -513,16 +515,10 @@ export async function writeItem(dev, it, n) {
   await check(dev, [0x09, ch, id]);
 }
 
-// Last ball stroke from the firmware (value 138): seq counts strokes, dir 0-7 = E..NE or 255 when too short.
-export async function readGesture(dev) {
-  const r = await check(dev, [0x08, 0, 138]);
-  return { seq: r[3], dir: r[4], dist: r[5] | r[6] << 8, armed: !!(r[7] & 1), fourWay: !!(r[7] & 2), primary: !!(r[7] & 4) };
-}
-
 // ---- Full backup: keymap, macros and every custom setting in one JSON file ----
 export const BACKUP_FORMAT = 'aplus-config-backup', BACKUP_VERSION = 1;
-// Rows that only report (versions, features, plodah's usevia.app dummies) are never saved or written.
-export const isInfoOnly = it => /info only/i.test(it.label) || /^id_(dummy|feature_\w*|firmware_version|config_size|mcu_type|sensor_type|turbo_fire_keycode_count|ap_version|ap_gesture_test)$/.test(it.content[0]);
+// Info-only rows are never saved or written.
+export const isInfoOnly = it => /info only/i.test(it.label) || /^id_ap_version$/.test(it.content[0]);
 
 // vals: Map of setting id -> value. Returns a plain object of the writable ones.
 export function settingsSnapshot(menus, vals) {
@@ -547,26 +543,44 @@ export function validateBackup(f) {
   return f;
 }
 
-// v8 and earlier used separate drag actions and a second app switcher.
+// v8 and earlier used separate drag actions and a second app switcher; v11 drops flick, Sniper B, rotation keys and layer keys.
 const legacyNames = new Map([['Ploopy Drag Scroll', 0x7E01], ['Better DragSc Moment', 0x7E02], ['Better DragSc Toggle', 0x7E03],
   ['Task Switch Next', 0x7E05], ['Task Switch Prev', 0x7E06]]);
-const migrateAction = c => c >= 0x7E01 && c <= 0x7E03 ? 0x5700
-  : c === 0x7E05 || c === 0x7E06 ? c + 0x40 : c >= 0x7E10 && c <= 0x7E1A ? null : c;
+const RETIRED_V11 = new Set([0x7E09, 0x7E0A, 0x7E0D, 0x7E0E, 0x7E0F, 0x7E1B]);
+const isLayerKey = c => (c >= 0x4000 && c < 0x5000) || (c >= 0x5200 && c < 0x52A0) || (c >= 0x52C0 && c < 0x5300);
+const migrateAction = (c, v11 = false) => c >= 0x7E01 && c <= 0x7E03 ? 0x5700
+  : c === 0x7E05 || c === 0x7E06 ? c + 0x40
+  : c >= 0x7E10 && c <= 0x7E1A ? null
+  : v11 && RETIRED_V11.has(c) ? null
+  : c;
 
 // Saved settings -> [item, value] writes for this definition, skipping unchanged, unknown and version-gated ids (plan.skipped).
 // Ids with several items (value width set by another setting) go last, through the item that shows once the rest is set.
 export function settingsPlan(menus, saved, vals) {
   const hasVer = vals instanceof Map ? vals.has('id_ap_version') : 'id_ap_version' in vals;
+  const v11 = !hasVer || (vals instanceof Map ? vals.get('id_ap_version') : vals.id_ap_version) >= 11;
   const items = menuEntries(menus)
     .filter(({ it, showIf: cond }) => !isInfoOnly(it) && (!hasVer || !/id_ap_version/.test(cond) || showIf(cond, vals)))
     .map(({ it }) => it), plan = [];
   const of = id => items.filter(it => it.content[0] === id);
+  const origCount = Object.keys(saved).length;
   saved = { ...saved };
+  if (v11 && [8, 9, 10, 11, 12, 13, 14, 15].some(i => `id_ap_col${i}` in saved)) {
+    const src = { ...saved };
+    for (let i = 1; i <= 15; i++) delete saved[`id_ap_col${i}`];
+    for (let i = 9; i <= 15; i++) if (`id_ap_col${i}` in src) saved[`id_ap_col${i - 8}`] = src[`id_ap_col${i}`];
+  }
+  if (v11 && 'id_ap_led_flags' in saved) saved.id_ap_led_flags &= 0x1F;
   for (const id of Object.keys(saved)) {
-    if (of(id)[0]?.type === 'keycode') saved[id] = migrateAction(saved[id]);
+    if (of(id)[0]?.type === 'keycode') {
+      const m = migrateAction(saved[id], v11);
+      saved[id] = v11 && m != null && (isLayerKey(m) || (m >= 0x2000 && m < 0x4000)) ? null : m;
+    } else if (v11 && /^id_ap_hc_host\d+$/.test(id) && ((saved[id] >> 3) & 3) > 1) {
+      saved[id] &= ~0x18; // clear retired Flick ball action
+    }
   }
   const known = Object.keys(saved).filter(id => of(id).length && saved[id] != null);
-  plan.skipped = Object.keys(saved).length - known.length;
+  plan.skipped = origCount - known.length;
   const merged = new Map([...vals, ...known.map(id => [id, saved[id]])]);
   const ids = known.filter(id => vals.get(id) !== saved[id]);
   for (const id of [...ids.filter(id => of(id).length === 1), ...ids.filter(id => of(id).length > 1)])
@@ -584,8 +598,9 @@ export function showIf(expr, vals) {
 }
 
 // Backup (codes, or VIA-style key names) -> writes [layer,row,col,code] that fit this device.
-// Skipped, counted in plan.skipped: names this firmware does not know (PKC_* on custom, AP_*/OS_* on stock), and
-// custom user codes (0x7E00-0x7EFF) and tap dances (0x57xx) across firmware kinds, since they mean different things there.
+// Skipped, counted in plan.skipped: names this firmware does not know (PKC_* on custom, AP_*/OS_* on stock),
+// retired v11 keys (flick, Sniper B, PMW_*, layer keys), and user/TD codes across firmware kinds.
+// When restoring a 3/4-row v1-v10 custom backup onto v11 (2 rows), row 2 (knobs) maps to row 1.
 export function restorePlan(b, rows, layers) {
   const plan = []; plan.skipped = 0;
   const code = k => {
@@ -594,12 +609,19 @@ export function restorePlan(b, rows, layers) {
     try { return parseKeycode(k); } catch { return null; }
   };
   const flat = b.codes ?? b.layers.map(l => l.map(code));
-  flat.slice(0, layers).forEach((l, li) => l.slice(0, rows * COLS).forEach((c, i) => {
-    const foreign = b.custom !== undefined && b.custom !== (rows > 1) && (c >= 0x7E00 && c < 0x7F00 || c >= 0x5700 && c < 0x5800);
-    if (rows > 1) c = migrateAction(c);
-    if (c == null || foreign) return plan.skipped++;
-    plan.push([li, i >> 3, i & 7, c]);
-  }));
+  const v11 = rows === 2 && layers === 1;
+  flat.slice(0, layers).forEach((l, li) => {
+    const src = rows === 2 && b.custom !== false && l.length >= 24
+      ? [...l.slice(0, 8), ...l.slice(16, 24)]
+      : l;
+    src.slice(0, rows * COLS).forEach((c, i) => {
+      const foreign = b.custom !== undefined && b.custom !== (rows > 1) && (c >= 0x7E00 && c < 0x7F00 || c >= 0x5700 && c < 0x5800);
+      if (rows > 1) c = migrateAction(c, v11);
+      if (v11 && c != null && isLayerKey(c)) c = null;
+      if (c == null || foreign) return plan.skipped++;
+      plan.push([li, i >> 3, i & 7, c]);
+    });
+  });
   return plan;
 }
 
@@ -608,55 +630,50 @@ export class FakeAPlus {
   constructor({ custom = false } = {}) {
     this.custom = custom;
     this.values = new Map(); // custom settings by "channel,id,index bytes", as the firmware keys them
-    if (custom) { // what the firmware reports and its defaults (keymap.c, aplus_dynamic.c, plodah's ploopy_via.h)
+    if (custom) { // v11 defaults (keymap.c, aplus_dynamic.c, ploopy_via.h)
       const set = (key, ...b) => this.values.set(key, b);
-      set('0,0', 3); // plodah menus version
-      set('0,28', 1); // drag scroll ends on click (config.h BETTER_DRAGSCROLL_END_ON_KEYPRESS)
+      set('0,1', 0); // active DPI preset
+      set('0,28', 1); // drag scroll ends on click
+      set('0,41', 1); // Sniper A DPI (x100)
       set('0,88', 3, 132); // 900 ms app switching delay
-      set('0,130', 10); // A+ firmware version
-      set('0,132', 0); // orientation 0° (keymap.c eeconfig_init_aplus)
-      set('0,133', 30); set('0,134', 15); set('0,135', 0); // drag scroll idle exit 30 s, armed flick 1.5 s, 8-way (ap_upgrade)
-      set('0,136', 0); // layer idle exit off
-      set('0,144', 0x3F); set('0,145', 1); set('0,146', 0, 200); set('0,147', 0, 120); set('0,148', 0); // lights, mirror, tap-hold
+      set('0,120', 0); // right-hand mode
+      set('0,121', 4); // LED brightness
+      set('0,122', 0); // smooth scroll auto
+      set('0,123', 2); set('0,124', 1); // div_v=2, div_h=1
+      set('0,125', 0, 240); set('0,126', 0, 240); // lowres_tick=240, key_tick=240
+      set('0,127', 0); set('0,128', 0); // invert_l/r
+      set('0,130', 11); // A+ firmware version 11
+      set('0,131', 0); // drag_lines
+      set('0,132', 0); // orientation 0°
+      set('0,133', 30); // drag scroll idle exit 30 s
+      set('0,139', 45); // macOS discrete scroll pace (ms)
+      set('0,142', 0, 50); // combo_term = 50 ms
+      set('0,144', 0x1F); // 5 LED action flags
+      set('0,145', 1); // combo_mirror
       set('0,153', 6); set('0,154', 0, 0); // hc_move_thresh = 6, hc_unblock_ms = 0
       set('0,152,0', 1); // BL defaults to Smart
       for (let c = 1; c < HOST_COUNT; c++) set(`0,152,${c}`, 2); // others default to Deferred
-      for (let i = 0; i < HC_COUNT; i++) { set(`0,151,${i},0`, HC_UNUSED); set(`0,151,${i},2`, COMBO_GLOBAL); }
-      set('0,138', 0, 255, 0, 0, 0); // gesture tester: no stroke yet
-      set('0,139', 45); // macOS discrete scroll pace (ms)
-      [235, 236, 237, 238, 239, 240, 242, 243, 244, 245, 246].forEach(id => set('0,' + id, 1)); // every feature built in
-      set('0,250', 1); set('0,251', 2); // PMW3360, RP2040
-      set('0,121', 4); set('0,123', 2); set('0,124', 1); set('0,125', 240 >> 8, 240 & 0xFF); set('0,126', 0, 240); set('0,129', 0, 40);
-      set('0,142', 0, 50);
+      for (let i = 0; i < HC_COUNT; i++) set(`0,151,${i},0`, HC_UNUSED);
       for (let i = 0; i < TD_COUNT; i++) set(`0,140,${i},4`, 0, 200);
-      for (let i = 0; i < COMBO_COUNT; i++) set(`0,141,${i},1`, COMBO_GLOBAL);
-      [[180, 220], [66, 240], [0, 255], [128, 255], [128, 255], [128, 255], [128, 255], [128, 255], [10, 250], [240, 250],
-        [135, 240], [220, 240], [85, 240], [30, 250], [195, 240], [0, 255]]
+      [[180, 220], [240, 250], [135, 240], [220, 240], [85, 240], [30, 250], [195, 240], [0, 255]]
         .forEach(([h, s], i) => set(`0,143,${i}`, h, s)); // stock colours (aplus_dynamic.c dyn_defaults)
       [6, 9, 12, 16, 24].forEach((d, i) => set(`0,31,${i}`, d)); // DPI presets x100
+      set('0,23', 32); set('0,24', 32); set('0,22', 1); // dragscroll divisors & invert_v
     }
     this.keymap = this.defaults();
-    this.macro = new Uint8Array(custom ? 2883 : 3907);
+    this.macro = new Uint8Array(custom ? 3543 : 3907); // matches v11 ELF nvm_dynamic_keymap_macro_size (0x0DD7)
     this.pressed = 0;
   }
-  // Demo stroke for the gesture tester, as the firmware records it (keymap.c flick_record).
-  flick(dir, dist, armed = false, fourWay = false, primary = false) {
-    const seq = (this.values.get('0,138')?.[0] ?? 0) + 1 & 0xFF;
-    this.values.set('0,138', [seq, dir, dist & 0xFF, dist >> 8 & 0xFF, +armed | +fourWay << 1 | +primary << 2]);
-  }
-  // Layer 1 is the left-hand copy on stock only. Custom firmware mirrors every layer itself, so its layer 1 is transparent.
   defaults() {
-    const km = [
-      this.custom ? [0xD1, 0xD4, 0xD5, 0x5700, 0xD2, 0xD3, 0x7E1B, 0x5262] : [0xD1, 0xD4, 0xD5, 0x7E45, 0xD2, 0xD3, 0x7E44, 0x5262],
-      this.custom ? Array(8).fill(1) : [0xD3, 0xD2, 0x7E45, 0xD4, 0xD5, 0xD1, 0x5262, 0x7E44],
-      this.custom ? [0x7E1C, 0x7E00, 0x7E1D, 0x7E08, 0xAE, 0x5700, 0x5262, 0x5262] // AP_HAND, KB_DPI_CONFIG, AP_LED, P_SNTGA, KC_MPLY, P_DRGTD
-        : [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],
+    if (this.custom) {
+      return [[0xD1, 0xD4, 0xD5, 0x5700, 0xD2, 0xD3, 0xA8, 0x7E00, 0xD9, 0xDA, 0xDB, 0xDC, 0, 0, 0, 0]];
+    }
+    return [
+      [0xD1, 0xD4, 0xD5, 0x7E45, 0xD2, 0xD3, 0x7E44, 0x5262],
+      [0xD3, 0xD2, 0x7E45, 0xD4, 0xD5, 0xD1, 0x5262, 0x7E44],
+      [0x7E40, 0x7E47, 0x7E46, 0x7E41, 0x7E42, 0x7E43, 0x5262, 0x5262],
       ...Array.from({ length: 5 }, () => Array(8).fill(1)),
     ];
-    const pri = Array(8).fill(0); // row 3: primary ball gestures (KC_NO by default)
-    return !this.custom ? km : km.map((l, i) => [...l,
-      ...(i === 0 ? [0x7E1E, 0x7E41, 0x7E40, 0x7E42, 0x7E1F, 0x7E43, 0x00AE, 0x7E44, 0xD9, 0xDA, 0xDB, 0xDC, 0, 0, 0, 0]
-        : i === 2 ? [...Array(8).fill(1), 0xAA, 0xA9, 0xAA, 0xA9, 0, 0, 0, 0] : Array(16).fill(1)), ...pri]); // control layer knobs: volume
   }
   // Index bytes after the value id: tap dance / combo / hold-chord fields [slot, field], host / colour / DPI [slot].
   static indexBytes(id) { return id === 140 || id === 141 || id === 151 ? 2 : id === 143 || id === 152 || id === 31 ? 1 : 0; }
@@ -677,13 +694,13 @@ export class FakeAPlus {
       case 0x0E: r.set(this.macro.slice(a << 8 | b, (a << 8 | b) + c), 4); break;
       case 0x0F: this.macro.set(req.slice(4, 4 + c), a << 8 | b); break;
       case 0x10: this.macro.fill(0); break;
-      case 0x11: r[1] = 8; break;
+      case 0x11: r[1] = this.custom ? 1 : LAYERS; break;
       case 0x12: for (let k = 0; k < c; k++) { const [l, i, hi] = this.at((a << 8 | b) + k); r[4 + k] = hi ? l[i] >> 8 : l[i] & 0xFF; } break;
       case 0x13: for (let k = 0; k < c; k++) { const [l, i, hi] = this.at((a << 8 | b) + k); l[i] = hi ? req[4 + k] << 8 | l[i] & 0xFF : l[i] & 0xFF00 | req[4 + k]; } break;
       case 0x07: case 0x08: case 0x09: {
         if (!this.custom) { r[0] = 0xFF; break; }
         const n = FakeAPlus.indexBytes(b), key = [...req.slice(1, 3 + n)].join(','); // [channel, id, ...index bytes]
-        if (id === 0x08 && a === 0 && b === 232) { r[3] = 0; r[4] = 120; break; }
+        if (id === 0x08 && a === 0 && b === 232) { r[3] = 0; r[4] = 24; break; }
         if (id === 0x07) this.values.set(key, [...req.slice(3 + n)]);
         if (id === 0x08) r.set(this.values.get(key) ?? [], 3 + n); // get: value follows the index bytes
         break;

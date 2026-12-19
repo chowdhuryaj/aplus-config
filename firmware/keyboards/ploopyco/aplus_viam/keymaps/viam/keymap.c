@@ -1,49 +1,36 @@
-/* Ploopy A+ with plodah's Via menus.
+/* Ploopy A+ v11: 1 flat layer, Hold-Chords, 16 simultaneous Combos, 16 Tap Dances, TD(0) drag scroll,
+ * cross-platform knob scrolling, left-hand mirror, and 8 LED colours.
  * Copyright 2023 Colin Lam (Ploopy Corporation), 2025 Plodah, 2026 AJ.
  * GPL-2.0-or-later.
  *
- * Matrix row 0 = the 8 real buttons. Rows 1-3 are virtual keys this file fires:
- *   row 1, cols 0-7: flick gestures E, SE, S, SW, W, NW, N, NE (hold Flick key and roll the ball,
- *                    or tap Flick inside a tap dance, then flick once; secondary set on gesture layers)
- *   row 2, cols 0-3: left knob up, left knob down, right knob up, right knob down
- *   row 3, cols 0-7: primary ball gestures E, SE, S, SW, W, NW, N, NE (active directly on layers 1-7
- *                    without drag scroll whenever at least one direction is bound on that layer)
- * So knob turns and flicks are per-layer keymap entries that Via and the A+ page can edit.
- * A knob key set to a wheel keycode (MS_WHLU/D/L/R) scrolls smoothly instead of ticking.
- * Left-hand mode is QMK swap-hands: every layer, flick and knob is mirrored left to right.
+ * Matrix row 0 = the 8 real buttons. Row 1 cols 0-3 are virtual knob tick keys:
+ *   row 1, cols 0-3: left knob up, left knob down, right knob up, right knob down
+ * A knob key set to a wheel keycode (MS_WHLU/D/L/R) scrolls smoothly on hi-res hosts or paces
+ * discrete notches on macOS; other keys tap every key_tick sensor units.
+ * Left-hand mode is QMK swap-hands: buttons and knobs are mirrored left to right.
  */
 #include QMK_KEYBOARD_H
 #include "keymap_introspection.h"
 #include "rgblight.h"
 #include "../../../common/tmag5273wheel.h"
 #include "raw_hid.h"
-#include "usb_main.h"        // USB_DRIVER, usbWakeupHost (ChibiOS)
+#include "usb_main.h"                       // USB_DRIVER, usbWakeupHost (ChibiOS)
 #include "drivers/sensors/pmw33xx_common.h" // pmw33xx_write, REG_Motion_Burst
 #ifndef USB_GETSTATUS_REMOTE_WAKEUP_ENABLED
 #    define USB_GETSTATUS_REMOTE_WAKEUP_ENABLED (2U) // as chibios.c, which keeps it private
 #endif
 bool pmw33xx_check_signature(uint8_t sensor); // pmw33xx_common.c, not in its header
 
-enum layers { _BASE, _L1, _CONTROL };
-#define _FNA _CONTROL // plodah aliases refer to these
-#define _FNB _CONTROL
+enum layers { _BASE };
 
 // QK_KB range: Via names these from customKeycodes, in this order. Max 32.
 enum keymap_keycodes {
     KB_DPI_CONFIG = QK_KB_0,
-    DPI_SNIPER_A_MOMENTARY = QK_KB_7, // 1–6 retired; keep saved keycodes stable
+    DPI_SNIPER_A_MOMENTARY = QK_KB_7, // 1-6 retired; keep saved keycodes stable
     DPI_SNIPER_A_TOGGLE,
-    DPI_SNIPER_B_MOMENTARY,
-    DPI_SNIPER_B_TOGGLE,
-    AP_UNUSED_DRAAM, // was drag action A: slot kept so later keycodes keep their numbers
-    AP_UNUSED_DRABM, // was drag action B
-    PMW_CCW,
-    PMW_CW,
-    PMW_RST,
-    AP_FLICK = QK_KB_27, // 16–26 retired
-    AP_HAND,      // swap right/left-hand mode
-    AP_LED,       // LED brightness step
-    OS_DESK_NEXT, // next desktop / space, OS aware
+    AP_HAND = QK_KB_28, // 9-27 retired; swap right/left-hand mode
+    AP_LED,             // LED brightness step
+    OS_DESK_NEXT,       // next desktop / space, OS aware
     OS_DESK_PREV,
 };
 _Static_assert((uint16_t)OS_DESK_PREV <= (uint16_t)QK_KB_31, "too many QK_KB keycodes for Via");
@@ -64,69 +51,50 @@ enum { TD_DRAGSCROLL };
 
 #include "common.c"
 
-#define FLICKS_DEFAULT OS_DESK_NEXT, OS_PASTE, OS_COPY, OS_CUT, OS_DESK_PREV, OS_UNDO, KC_MPLY, OS_REDO
-#define FLICKS_NONE _______, _______, _______, _______, _______, _______, _______, _______
-#define BALL_NONE XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX
-#define KNOBS_NONE _______, _______, _______, _______
-#define LAYOUT_A(...) LAYOUT(__VA_ARGS__) // expands the group macros before LAYOUT counts arguments
-
 // LAYOUT order: TLL, TL, TR, TRR, BL, BR, knob-left button, knob-right button,
-//               flicks E SE S SW W NW N NE, knobs L-up L-down R-up R-down,
-//               primary ball gestures E SE S SW W NW N NE (row 3, layers 1-7).
+//               knobs L-up, L-down, R-up, R-down (row 1 cols 0-3).
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
-    [_BASE] = LAYOUT_A(
-        MS_BTN4, MS_BTN5, P_DRGTD, MS_BTN2, MS_BTN1, MS_BTN3, AP_FLICK, TG(_CONTROL),
-        FLICKS_DEFAULT,
-        MS_WHLU, MS_WHLD, MS_WHLL, MS_WHLR,
-        BALL_NONE),
-    [_L1] = LAYOUT_A(_______, _______, _______, _______, _______, _______, _______, _______, FLICKS_NONE, KNOBS_NONE, BALL_NONE),
-    [_CONTROL] = LAYOUT_A(
-        KB_DPI_CONFIG, AP_LED, P_SNTGA, KC_MPLY, AP_HAND, P_DRGTD, TG(_CONTROL), TG(_CONTROL),
-        FLICKS_NONE,
-        KC_VOLD, KC_VOLU, KC_VOLD, KC_VOLU,
-        BALL_NONE),
-    [3] = LAYOUT_A(_______, _______, _______, _______, _______, _______, _______, _______, FLICKS_NONE, KNOBS_NONE, BALL_NONE),
-    [4] = LAYOUT_A(_______, _______, _______, _______, _______, _______, _______, _______, FLICKS_NONE, KNOBS_NONE, BALL_NONE),
-    [5] = LAYOUT_A(_______, _______, _______, _______, _______, _______, _______, _______, FLICKS_NONE, KNOBS_NONE, BALL_NONE),
-    [6] = LAYOUT_A(_______, _______, _______, _______, _______, _______, _______, _______, FLICKS_NONE, KNOBS_NONE, BALL_NONE),
-    [7] = LAYOUT_A(_______, _______, _______, _______, _______, _______, _______, _______, FLICKS_NONE, KNOBS_NONE, BALL_NONE),
+    [_BASE] = LAYOUT(
+        MS_BTN4, MS_BTN5, P_DRGTD, MS_BTN2, MS_BTN1, MS_BTN3, KC_MUTE, KB_DPI_CONFIG,
+        MS_WHLU, MS_WHLD, MS_WHLL, MS_WHLR),
 };
 
 // Left-hand mirror ({col, row} each). Row 0: BL<->BR, TLL<->TRR, TL<->TR, knob buttons.
-// Rows 1 & 3 gestures E SE S SW W NW N NE: E<->W, SE<->SW, NE<->NW. Row 2: left knob <-> right knob.
+// Row 1: left knob <-> right knob.
 const keypos_t PROGMEM hand_swap_config[MATRIX_ROWS][MATRIX_COLS] = {
     {{5, 0}, {4, 0}, {3, 0}, {2, 0}, {1, 0}, {0, 0}, {7, 0}, {6, 0}},
-    {{4, 1}, {3, 1}, {2, 1}, {1, 1}, {0, 1}, {7, 1}, {6, 1}, {5, 1}},
-    {{2, 2}, {3, 2}, {0, 2}, {1, 2}, {4, 2}, {5, 2}, {6, 2}, {7, 2}},
-    {{4, 3}, {3, 3}, {2, 3}, {1, 3}, {0, 3}, {7, 3}, {6, 3}, {5, 3}},
+    {{2, 1}, {3, 1}, {0, 1}, {1, 1}, {4, 1}, {5, 1}, {6, 1}, {7, 1}},
 };
 
-/* ---------- LEDs: colours per layer, actions and alerts (set over Via, id 143) ---------- */
+// QMK requires COMBO_ENABLE for keyrecord_t.keycode (used by custom Combos/Hold-Chords/TD dispatch
+// and action_tapping.c). Hardcoded QMK combos are disabled by combo_count() -> 0 in aplus_dynamic.c.
+static const uint16_t PROGMEM _no_combo[] = {COMBO_END};
+combo_t key_combos[] = {COMBO(_no_combo, KC_NO)};
+
+/* ---------- LEDs: 8 colours for base, actions and alerts (set over Via, id 143) ---------- */
 
 // HSV values here are placeholders; leds_refresh() copies the stored colours in.
 // Later RGB layers draw over earlier ones, so the list order is the priority (last wins).
-static rgblight_segment_t led_layer_seg[]   = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_NAVBLUE});
+static rgblight_segment_t led_base_seg[]    = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_NAVBLUE});
 static rgblight_segment_t led_sniper_seg[]  = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_NAVBLUE});
 static rgblight_segment_t led_drag_seg[]    = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_NAVBLUE});
-static rgblight_segment_t led_gesture_seg[] = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_GESTUREYELLOW});
 static rgblight_segment_t led_changed_seg[] = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_OPTIONCHANGED});
 static rgblight_segment_t led_combo_seg[]   = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_NAVBLUE});
 static rgblight_segment_t led_hand_seg[]    = RGBLIGHT_LAYER_SEGMENTS({0, 1, HSV_NAVBLUE}, {1, 1, HSV_NAVBLUE});
 static rgblight_segment_t led_alert_seg[]   = RGBLIGHT_LAYER_SEGMENTS({0, 2, HSV_RED});
 const rgblight_segment_t *const PROGMEM my_rgb_layers[] = RGBLIGHT_LAYERS_LIST(
-    led_layer_seg, led_sniper_seg, led_drag_seg, led_gesture_seg, led_changed_seg, led_combo_seg, led_hand_seg, led_alert_seg);
-enum { LED_LAYER, LED_SNIPER, LED_DRAG, LED_GESTURE, LED_CHANGED, LED_COMBO, LED_HAND, LED_ALERT, LED_COUNT };
+    led_base_seg, led_sniper_seg, led_drag_seg, led_changed_seg, led_combo_seg, led_hand_seg, led_alert_seg);
+enum { LED_BASE, LED_SNIPER, LED_DRAG, LED_CHANGED, LED_COMBO, LED_HAND, LED_ALERT, LED_COUNT };
 _Static_assert(LED_COUNT <= RGBLIGHT_MAX_LAYERS, "raise RGBLIGHT_MAX_LAYERS");
 // Colour slots (dyn.colour index)
-enum { COL_FLICK = 8, COL_CONFIRM, COL_RIGHT, COL_LEFT, COL_DRAG, COL_SNIPER, COL_COMBO, COL_ALERT };
+enum { COL_BASE = 0, COL_CONFIRM, COL_RIGHT, COL_LEFT, COL_DRAG, COL_SNIPER, COL_COMBO, COL_ALERT };
 // ap.led_flags bits: which action lighting is on
-#define LEDF_HAND 0x01   // hand-swap animation
-#define LEDF_DRAG 0x02   // drag scroll colour while it is on
+#define LEDF_HAND   0x01 // hand-swap animation
+#define LEDF_DRAG   0x02 // drag scroll colour while it is on
 #define LEDF_SNIPER 0x04 // sniper colour while it is on
-#define LEDF_DPI 0x08    // DPI step blink
-#define LEDF_COMBO 0x10  // combo / override fired flash
-#define LEDF_FLICK 0x20  // flick fired blink
-#define LEDF_ALL 0x3F
+#define LEDF_DPI    0x08 // DPI step blink
+#define LEDF_COMBO  0x10 // combo / hold-chord fired flash
+#define LEDF_ALL    0x1F
 
 static void blink(uint8_t times) {
     if (times <= 1) rgblight_blink_layer(LED_CHANGED, OPTION_CHANGE_BLINK_TIMEOUT * 2);
@@ -141,57 +109,40 @@ static void set_seg(rgblight_segment_t *seg, uint8_t i) {
 }
 
 void leds_refresh(void) {
-    set_seg(led_layer_seg, MIN(get_highest_layer(layer_state), 7));
+    set_seg(led_base_seg, COL_BASE);
     set_seg(led_sniper_seg, COL_SNIPER);
     set_seg(led_drag_seg, COL_DRAG);
-    set_seg(led_gesture_seg, COL_FLICK);
     set_seg(led_changed_seg, COL_CONFIRM);
     set_seg(led_combo_seg, COL_COMBO);
     set_seg(led_alert_seg, COL_ALERT);
-    rgblight_set_layer_state(LED_LAYER, true); // flags a redraw with the new colours
+    rgblight_set_layer_state(LED_BASE, true); // flags a redraw with the new colours
 }
 
-static bool layer_changed;
-layer_state_t layer_state_set_user(layer_state_t state) {
-    layer_changed = true; // pointing task re-checks "drag scroll on layer A/B" once the state is applied
-    set_seg(led_layer_seg, MIN(get_highest_layer(state), 7));
-    rgblight_set_layer_state(LED_LAYER, true);
-    return state;
-}
-
-/* ---------- Settings (Via values 120-130, stored after plodah's block) ---------- */
+/* ---------- Settings (stored after plodah's block at APLUS_EE_OFFSET) ---------- */
 
 #define APLUS_MAGIC 0xA7
 typedef struct PACKED {
     uint8_t  magic;
+    uint8_t  cfg_rev;         // fields newer than this revision get defaults at boot (ap_upgrade)
     bool     left_handed;
     uint8_t  led_brightness;  // 0-4 steps of 63
+    uint8_t  led_flags;       // LEDF_* action lighting bits
     uint8_t  hires;           // 0 auto (Win/Linux smooth), 1 always smooth, 2 never
     uint8_t  div_v;           // smooth scroll divisor, vertical
     uint8_t  div_h;           // smooth scroll divisor, horizontal
     uint16_t lowres_tick;     // sensor units per scroll notch when not smooth (5760 = 1 turn)
     uint16_t key_tick;        // sensor units per key tap when a knob key is not a wheel key
+    uint8_t  mac_scroll_pace; // min ms between discrete ticks on non-hires hosts like macOS (0 = off)
     bool     invert_l;
     bool     invert_r;
-    uint16_t flick_threshold; // ball movement needed to register a flick
-    bool     drag_lines;      // drag scroll in whole notches instead of smooth
+    bool     drag_lines;      // drag scroll in whole notches instead of smooth (Windows/Linux)
     uint8_t  orientation;     // 0-7: device turned clockwise by 45° steps (4 = upside down)
-    // A+ firmware v4. Append only: older fields keep their bytes, so flashing keeps settings.
-    uint8_t  cfg_rev;         // fields newer than this revision get defaults at boot (ap_upgrade)
-    uint8_t  ds_timeout;      // rev 1: toggled drag scroll ends after this many idle seconds, 0 = never
-    uint8_t  flick_window;    // rev 1: armed flick waits this many tenths of a second
-    uint8_t  flick_ways;      // rev 1: 0 = 8 directions, 1 = 4 (diagonals snap to the nearer axis)
-    uint8_t  layer_timeout;   // rev 2: toggled layers clear after this many idle seconds, 0 = never
-    uint8_t  led_flags;       // rev 4 (byte was the wiggle layer): LEDF_* action lighting bits
-    bool     combo_mirror;    // rev 4: combos and hold-chords follow left-hand mirroring
-    uint8_t  taphold_flags;   // rev 4: bit 0 permissive hold, 1 hold on other key press, 2 retro tapping
-    uint16_t tapping_term;    // rev 4: tap-hold keys (LT/MT), 50-1000 ms; tap dances have their own
-    uint16_t quick_tap_term;  // rev 4: 0-500 ms
-    uint8_t  mac_scroll_pace; // rev 5: min ms between discrete ticks on non-hires hosts like macOS (0 = off)
+    uint8_t  ds_timeout;      // toggled drag scroll ends after this many idle seconds, 0 = never
+    bool     combo_mirror;    // combos and hold-chords follow left-hand mirroring
 } aplus_config_t;
-_Static_assert(sizeof(aplus_config_t) == 29, "append new fields and bump APLUS_CFG_REV");
+_Static_assert(sizeof(aplus_config_t) == 19, "append new fields and bump APLUS_CFG_REV");
 _Static_assert(sizeof(via_ploopystuff_config) <= APLUS_EE_OFFSET, "plodah block overlaps A+ block");
-_Static_assert(APLUS_EE_OFFSET + sizeof(aplus_config_t) <= APLUS_DYN_OFFSET, "A+ block overlaps tap dance block");
+_Static_assert(APLUS_EE_OFFSET + sizeof(aplus_config_t) <= APLUS_DYN_OFFSET, "A+ block overlaps dynamic block");
 
 static aplus_config_t ap;
 static bool aplus_ready; // set once keyboard_post_init_aplus has set up the RGB layers
@@ -206,29 +157,20 @@ enum {
     id_ap_key_tick,
     id_ap_invert_l,
     id_ap_invert_r,
-    id_ap_flick_threshold,
-    id_ap_version, // 130, read-only
+    id_ap_version = 130, // read-only
     id_ap_drag_lines,
     id_ap_orientation = 132,
-    id_ap_ds_timeout,   // 133
-    id_ap_flick_window, // 134
-    id_ap_flick_ways,   // 135
-    id_ap_layer_timeout, // 136
-    id_ap_gesture_test = 138, // read-only: last flick for the page's tester (137 was the wiggle layer)
+    id_ap_ds_timeout,    // 133
     id_ap_mac_pace = 139,
     id_ap_led_flags = 144,
-    id_ap_combo_mirror,   // 145
-    id_ap_tapping_term,   // 146
-    id_ap_quick_tap_term, // 147
-    id_ap_taphold_flags,  // 148 (151-154: hold-chords in aplus_dynamic.c)
+    id_ap_combo_mirror,  // 145 (151-154: hold-chords in aplus_dynamic.c)
 };
-#define APLUS_FW_VERSION 10
-#define APLUS_CFG_REV 5
+#define APLUS_FW_VERSION 11
+#define APLUS_CFG_REV 1
 
-// Last stroke for the page's tester (Via 138): seq, direction (255 = too short), distance lo/hi,
-// flags (bit 0 one-shot flick from a tap dance tap, bit 1 4-way, bit 2 primary ball gesture).
-// seq counts every finished stroke.
-static uint8_t gesture_test[5] = {0, 255, 0, 0, 0};
+static uint32_t ap_activity; // last ball motion or key event
+static uint32_t ap_motion_t; // last ball motion
+static bool     ap_moved;    // ball moved since the last housekeeping pass (USB remote wakeup)
 
 static void ap_save(void) {
     eeconfig_update_user_datablock(&ap, APLUS_EE_OFFSET, sizeof(ap));
@@ -236,41 +178,25 @@ static void ap_save(void) {
 
 static void ap_apply_led(void);
 
-// Defaults for the fields added after the stored revision; older fields are left alone.
 static void ap_upgrade(void) {
-    if (ap.cfg_rev > APLUS_CFG_REV) ap.cfg_rev = 0; // junk byte
-    if (ap.cfg_rev < 1) {
-        ap.ds_timeout   = 30;
-        ap.flick_window = 15;
-        ap.flick_ways   = 0;
-    }
-    if (ap.cfg_rev < 2) ap.layer_timeout = 0;
-    if (ap.cfg_rev < 4) {
-        ap.led_flags      = LEDF_ALL;
-        ap.combo_mirror   = true;
-        ap.taphold_flags  = 0;
-        ap.tapping_term   = TAPPING_TERM;
-        ap.quick_tap_term = 120;
-    }
-    if (ap.cfg_rev < 5) ap.mac_scroll_pace = 45;
+    if (ap.cfg_rev > APLUS_CFG_REV) ap.cfg_rev = 0;
     ap.cfg_rev = APLUS_CFG_REV;
 }
 
 void eeconfig_init_aplus(void) {
     ap = (aplus_config_t){
-        .magic = APLUS_MAGIC, .left_handed = false, .led_brightness = 4, .hires = 0,
-        .div_v = 2, .div_h = 1,
-        .lowres_tick = 240, .key_tick = 240,
-        .invert_l = false, .invert_r = false, .flick_threshold = POINTING_DEVICE_GESTURES_THRESHOLD,
-        .drag_lines = false, .orientation = 0,
+        .magic = APLUS_MAGIC, .cfg_rev = APLUS_CFG_REV,
+        .left_handed = false, .led_brightness = 4, .led_flags = LEDF_ALL,
+        .hires = 0, .div_v = 2, .div_h = 1,
+        .lowres_tick = 240, .key_tick = 240, .mac_scroll_pace = 45,
+        .invert_l = false, .invert_r = false,
+        .drag_lines = false, .orientation = 0, .ds_timeout = 30, .combo_mirror = true,
     };
-    ap_upgrade();
     // Quarter units, scaled per OS in drag scroll: 32 = 8 ball counts per notch.
     ploopyvia_config.dragscroll_divisor_h = 32;
     ploopyvia_config.dragscroll_divisor_v = 32;
     ap_save();
     dyn_defaults();
-    // Apply the defaults now, so a reset at runtime takes effect without a replug.
     swap_hands_off();
     if (aplus_ready) { // first boot runs this before rgblight_layers is set
         ap_apply_led();
@@ -295,8 +221,6 @@ void ap_orient_report(report_mouse_t *r) {
     r->x = sat16(x);
     r->y = sat16(y);
 #if defined(COMMUNITY_MODULE_DRAGSCROLL_STRAIGHTEN_ENABLE)
-    // dragscroll_straighten ran on the unrotated ball; at 90° and 270° its axes are swapped.
-    // ponytail: at odd 45° steps both axes see equal motion, so straightening barely acts there.
     if (ap.orientation & 2) {
         bool c = drgstraight_cancel_x;
         drgstraight_cancel_x = drgstraight_cancel_y;
@@ -312,8 +236,8 @@ static void ap_apply_led(void) {
     rgblight_sethsv_noeeprom(0, 0, RGBLIGHT_VAL_STEP * ap.led_brightness);
 }
 
-static uint32_t hand_t;        // hand-swap animation start
-static uint8_t  hand_phase;    // 0 old colour, 1 sweep, 2 new colour, 3 done
+static uint32_t hand_t;     // hand-swap animation start
+static uint8_t  hand_phase; // 0 old colour, 1 sweep, 2 new colour, 3 done
 static bool     hand_anim_on;
 static bool     hand_to_left;
 static void hand_anim_start(bool to_left) {
@@ -323,8 +247,7 @@ static void hand_anim_start(bool to_left) {
     hand_t       = timer_read32();
 }
 
-bool     ap_combo_mirror(void) { return ap.combo_mirror; }
-uint16_t ap_tapping_term(void) { return ap.tapping_term; }
+bool ap_combo_mirror(void) { return ap.combo_mirror; }
 
 void aplus_via_set(uint8_t id, uint8_t *d) {
     if (dyn_via_set(id, d)) return;
@@ -346,20 +269,13 @@ void aplus_via_set(uint8_t id, uint8_t *d) {
         case id_ap_invert_r: ap.invert_r = d[0]; break;
         case id_ap_drag_lines: ap.drag_lines = d[0]; break;
         case id_ap_orientation: ap.orientation = d[0] & 7; break;
-        case id_ap_flick_threshold: ap.flick_threshold = MAX(u16(d), 5); break;
         case id_ap_ds_timeout: ap.ds_timeout = d[0]; break;
-        case id_ap_flick_window: ap.flick_window = MAX(d[0], 1); break;
-        case id_ap_flick_ways: ap.flick_ways = d[0] & 1; break;
-        case id_ap_layer_timeout: ap.layer_timeout = d[0]; break;
         case id_ap_led_flags: ap.led_flags = d[0] & LEDF_ALL; break;
         case id_ap_combo_mirror: ap.combo_mirror = d[0] != 0; break;
-        case id_ap_tapping_term: ap.tapping_term = MIN(MAX(u16(d), 50), 1000); break;
-        case id_ap_quick_tap_term: ap.quick_tap_term = MIN(u16(d), 500); break;
-        case id_ap_taphold_flags: ap.taphold_flags = d[0] & 7; break;
         case id_ap_mac_pace: ap.mac_scroll_pace = MIN(d[0], 120); break;
         default: return;
     }
-    ap_save(); // small block; Via's separate save only covers plodah's block
+    ap_save();
 }
 
 void aplus_via_get(uint8_t id, uint8_t *d) {
@@ -376,29 +292,14 @@ void aplus_via_get(uint8_t id, uint8_t *d) {
         case id_ap_invert_r: d[0] = ap.invert_r; break;
         case id_ap_drag_lines: d[0] = ap.drag_lines; break;
         case id_ap_orientation: d[0] = ap.orientation; break;
-        case id_ap_flick_threshold: put16(d, ap.flick_threshold); break;
         case id_ap_ds_timeout: d[0] = ap.ds_timeout; break;
-        case id_ap_flick_window: d[0] = ap.flick_window; break;
-        case id_ap_flick_ways: d[0] = ap.flick_ways; break;
-        case id_ap_layer_timeout: d[0] = ap.layer_timeout; break;
         case id_ap_led_flags: d[0] = ap.led_flags; break;
         case id_ap_combo_mirror: d[0] = ap.combo_mirror; break;
-        case id_ap_tapping_term: put16(d, ap.tapping_term); break;
-        case id_ap_quick_tap_term: put16(d, ap.quick_tap_term); break;
-        case id_ap_taphold_flags: d[0] = ap.taphold_flags; break;
         case id_ap_mac_pace: d[0] = ap.mac_scroll_pace; break;
-        case id_ap_gesture_test: memcpy(d, gesture_test, sizeof(gesture_test)); break;
         case id_ap_version: d[0] = APLUS_FW_VERSION; break;
-        case 0: d[0] = VIA_FIRMWARE_VERSION; break; // plodah's menus read this as id_firmware_version
+        case 0: d[0] = VIA_FIRMWARE_VERSION; break;
     }
 }
-
-/* ---------- Tap-hold (LT/MT keys); get_tapping_term is in aplus_dynamic.c ---------- */
-
-uint16_t get_quick_tap_term(uint16_t keycode, keyrecord_t *record) { return ap.quick_tap_term; }
-bool get_permissive_hold(uint16_t keycode, keyrecord_t *record) { return ap.taphold_flags & 1; }
-bool get_hold_on_other_key_press(uint16_t keycode, keyrecord_t *record) { return ap.taphold_flags & 2; }
-bool get_retro_tapping(uint16_t keycode, keyrecord_t *record) { return ap.taphold_flags & 4; }
 
 /* ---------- Virtual keys ---------- */
 
@@ -413,90 +314,11 @@ static uint16_t virtual_keycode(uint8_t row, uint8_t col) {
         pos.row = pgm_read_byte(&hand_swap_config[row][col].row);
         pos.col = pgm_read_byte(&hand_swap_config[row][col].col);
     }
-    return keymap_key_to_keycode(layer_switch_get_layer(pos), pos);
+    return keymap_key_to_keycode(0, pos);
 }
 
-/* ---------- Flicks: hold the Flick key (fires each threshold), or tap it in a tap dance for one stroke ---------- */
+/* ---------- Motion & Deferred Hold-Chord drag ---------- */
 
-// LIVE takes the next stroke past the flick distance within flick_window.
-enum { FLICK_OFF, FLICK_HOLD, FLICK_LIVE };
-static uint8_t  flick_mode;
-static bool     flick_fired; // true once at least one stroke fired during the current FLICK_HOLD
-static int32_t  flick_x, flick_y;
-static int32_t  pri_x, pri_y; // primary ball gesture accumulator (row 3, active on non-home non-dragscroll layers)
-static uint8_t  pri_layer;    // layer when pri_x/pri_y started accumulating
-static uint32_t pri_t;        // last ball motion during primary gesture accumulation
-static uint32_t flick_t;      // when the current mode started
-static uint32_t ap_activity;  // last ball motion or key event
-static uint32_t ap_motion_t;  // last ball motion
-static bool     ap_moved;     // ball moved since the last housekeeping pass (USB remote wakeup)
-#define PRI_IDLE_RESET_MS 250
-
-static uint16_t isqrt32(uint32_t n) {
-    uint32_t r = 0;
-    for (uint32_t b = 1UL << 30; b; b >>= 2) {
-        if (n >= r + b) { n -= r + b; r = (r >> 1) + b; }
-        else r >>= 1;
-    }
-    return r;
-}
-
-static void flick_set(uint8_t mode) {
-    flick_mode = mode;
-    flick_fired = false;
-    flick_x = flick_y = 0;
-    pri_x = pri_y = 0;
-    flick_t = timer_read32();
-    rgblight_set_layer_state(LED_GESTURE, mode != FLICK_OFF);
-}
-
-// 0-7 = E, SE, S, SW, W, NW, N, NE (y points down). 4-way: the bigger axis wins, so each cardinal gets 90°.
-static uint8_t flick_dir(int32_t x, int32_t y) {
-    int32_t ax = abs(x), ay = abs(y);
-    if (!ap.flick_ways && ax * 5 < ay * 12 && ay * 5 < ax * 12) // more than 22.5° off both axes (tan 22.5° ≈ 5/12)
-        return x > 0 ? (y > 0 ? 1 : 7) : (y > 0 ? 3 : 5);
-    return ax >= ay ? (x > 0 ? 0 : 4) : (y > 0 ? 2 : 6);
-}
-
-static bool flick_far(void) {
-    uint32_t t = ap.flick_threshold;
-    return (uint32_t)(flick_x * flick_x + flick_y * flick_y) >= t * t;
-}
-
-static void flick_record(uint8_t dir, uint16_t dist, uint8_t flags) {
-    gesture_test[0]++;
-    gesture_test[1] = dir;
-    gesture_test[2] = dist & 0xFF;
-    gesture_test[3] = dist >> 8;
-    gesture_test[4] = flags | ap.flick_ways << 1;
-}
-
-// Fires the current flick stroke and records it for the tester.
-// In FLICK_HOLD, resets the accumulator so continuing to roll fires again every threshold;
-// in FLICK_LIVE (one-shot from a tap dance tap), returns to FLICK_OFF after the single stroke.
-static void flick_fire(void) {
-    uint8_t  dir   = flick_dir(flick_x, flick_y);
-    uint16_t dist  = isqrt32((uint32_t)(flick_x * flick_x + flick_y * flick_y));
-    bool     armed = flick_mode == FLICK_LIVE;
-    flick_record(dir, dist, armed ? 1 : 0);
-    if (armed) {
-        flick_set(FLICK_OFF);
-    } else {
-        flick_x = flick_y = 0;
-        flick_fired = true;
-    }
-    tap_virtual(1, dir);
-    if (ap.led_flags & LEDF_FLICK) blink(1);
-}
-
-static void flick_release(void) {
-    if (flick_mode != FLICK_HOLD) return;
-    if (!flick_fired)
-        flick_record(255, isqrt32((uint32_t)(flick_x * flick_x + flick_y * flick_y)), 0);
-    flick_set(FLICK_OFF);
-}
-
-uint16_t ap_flick_threshold(void) { return ap.flick_threshold; }
 static bool hc_drag_was_toggled;
 void ap_hc_drag_set(bool on) {
     if (on) {
@@ -509,19 +331,10 @@ void ap_hc_drag_set(bool on) {
         better_dragscroll_momentary(false);
     }
 }
-void ap_hc_flick_led(bool on) { rgblight_set_layer_state(LED_GESTURE, on || flick_mode != FLICK_OFF); }
-void ap_hc_flick_fire_vec(int32_t x, int32_t y) {
-    uint8_t  dir  = flick_dir(x, y);
-    uint16_t dist = isqrt32((uint32_t)(x * x + y * y));
-    flick_record(dir, dist, 0);
-    tap_virtual(1, dir);
-    if (ap.led_flags & LEDF_FLICK) blink(1);
-}
 
 static void ap_toggle_scroll_mode(void);
 
 // Custom keys supported inside tap dance slots (aplus_dynamic.c).
-// AP_FLICK on Hold/Tap+Hold acts as FLICK_HOLD until release; on Tap/Double-Tap arms one stroke (FLICK_LIVE).
 bool ap_td_custom(uint16_t kc, bool down, bool held) {
     // A configurable dance has already decided tap versus hold. Do not nest TD(0).
     if (kc == P_DRGTD) {
@@ -534,76 +347,21 @@ bool ap_td_custom(uint16_t kc, bool down, bool held) {
         if (down) ap_toggle_scroll_mode();
         return true;
     }
-    if (kc != AP_FLICK) return ap_os_exec(kc, down);
-    if (down) flick_set(held ? FLICK_HOLD : FLICK_LIVE);
-    else flick_release();
-    return true;
+    return ap_os_exec(kc, down);
 }
 
-// True on non-home layers (1..7) without drag scroll active whenever at least one row-3 gesture is bound.
-static bool primary_gestures_active(uint8_t top_layer) {
-    if (top_layer == 0) return false;
-    if (ds_state.enabled_bylock || ds_state.enabled_bypress) return false;
-    for (uint8_t col = 0; col < 8; col++) {
-        uint16_t kc = virtual_keycode(3, col);
-        if (kc != KC_NO && kc != KC_TRNS) return true;
-    }
-    return false;
-}
-
-// Called with the rotated ball (after ap_orient_report), so directions need no orientation fix-up.
+// Called with the rotated ball (after ap_orient_report).
 void ap_motion_task(report_mouse_t *r) {
     report_mouse_t live = pointing_device_get_report();
     if (live.x || live.y || live.h || live.v) {
         live.x = live.y = live.h = live.v = 0;
         pointing_device_set_report(live);
     }
-    if (layer_changed) {
-        layer_changed = false;
-        led_update_better_dragscroll(host_keyboard_led_state());
-    }
-    bool moved = r->x || r->y;
-    if (moved) {
+    if (r->x || r->y) {
         ap_activity = ap_motion_t = timer_read32();
         ap_moved = true;
     }
-    if (ap_hc_motion_task(r)) return;
-    // A held flick whose button is no longer down (missed release, USB resume clearing keys) ends here.
-    if (flick_mode == FLICK_HOLD && !matrix_get_row(0)) flick_release();
-    if (flick_mode == FLICK_LIVE && timer_elapsed32(flick_t) >= ap.flick_window * 100UL)
-        flick_set(FLICK_OFF); // window over: the flick LED goes out
-    if (flick_mode == FLICK_HOLD || flick_mode == FLICK_LIVE) {
-        // Clamped so the squares in flick_far cannot overflow.
-        flick_x = MIN(MAX(flick_x + r->x, -16384), 16384);
-        flick_y = MIN(MAX(flick_y + r->y, -16384), 16384);
-        r->x = r->y = 0;
-        if (flick_far()) flick_fire();
-        return;
-    }
-    uint8_t top = get_highest_layer(layer_state);
-    if (flick_mode == FLICK_OFF && primary_gestures_active(top)) {
-        if (top != pri_layer || (!moved && (pri_x || pri_y) && timer_elapsed32(pri_t) >= PRI_IDLE_RESET_MS)) {
-            pri_x = pri_y = 0;
-            pri_layer = top;
-        }
-        if (moved) {
-            pri_t = timer_read32();
-            pri_x = MIN(MAX(pri_x + r->x, -16384), 16384);
-            pri_y = MIN(MAX(pri_y + r->y, -16384), 16384);
-        }
-        r->x = r->y = 0;
-        uint32_t t = ap.flick_threshold;
-        if ((uint32_t)(pri_x * pri_x + pri_y * pri_y) >= t * t) {
-            uint8_t  dir  = flick_dir(pri_x, pri_y);
-            uint16_t dist = isqrt32((uint32_t)(pri_x * pri_x + pri_y * pri_y));
-            pri_x = pri_y = 0;
-            flick_record(dir, dist, 4); // bit 2 = primary ball gesture
-            tap_virtual(3, dir);
-            if (ap.led_flags & LEDF_FLICK) blink(1);
-        }
-        return;
-    }
-    pri_x = pri_y = 0;
+    ap_hc_motion_task(r);
 }
 
 /* ---------- Keys ---------- */
@@ -615,9 +373,8 @@ static bool host_hires(void) {
 }
 static int16_t notch(void) { return host_hires() ? POINTING_DEVICE_HIRES_SCROLL_MULTIPLIER : 1; }
 int16_t ap_scroll_notch(void) { return notch(); }
-static report_mouse_t wheel_pending; // wheel keys on buttons and flicks, sent with the next report
+static report_mouse_t wheel_pending; // wheel keys on buttons/combos/chords, sent with the next report
 static void add_scroll(report_mouse_t *r, uint16_t kc, int16_t amount);
-// One real notch with the next report. Wheel keys on buttons, flicks, combos and tap dances use this.
 void ap_wheel_notch(uint16_t kc) { add_scroll(&wheel_pending, kc, notch()); }
 
 static bool host_mac(void) {
@@ -731,17 +488,13 @@ bool ap_os_exec(uint16_t kc, bool down) {
 bool process_record_aplus(uint16_t keycode, keyrecord_t *record) {
     bool down = record->event.pressed;
     ap_activity = timer_read32();
-    // A click or any other key picks the highlighted app. Flick (or a tap dance that may hold Flick) does not.
-    if (down && keycode != OS_APP_NEXT && keycode != OS_APP_PREV && keycode != AP_FLICK && !IS_QK_TAP_DANCE(keycode)) app_release();
+    // A click or any other key picks the highlighted app. A tap dance may hold Next/Prev app itself.
+    if (down && keycode != OS_APP_NEXT && keycode != OS_APP_PREV && !IS_QK_TAP_DANCE(keycode)) app_release();
     if (ap_os_exec(keycode, down)) return false;
     switch (keycode) {
         case KB_DPI_CONFIG: // ploopyco.c already cycled; show the step
             if (down && (ap.led_flags & LEDF_DPI)) blink(keyboard_config.dpi_config + 1);
             return true;
-        case AP_FLICK:
-            if (down) flick_set(FLICK_HOLD);
-            else flick_release();
-            return false;
         case AP_HAND:
             if (down) {
                 uint8_t v = !ap.left_handed;
@@ -763,7 +516,6 @@ bool process_record_aplus(uint16_t keycode, keyrecord_t *record) {
         case MS_WHLL:
         case MS_WHLR:
             // QMK mousekeys sends 1 unit, which is 1/120 notch on Windows. Send one real notch per press.
-            // ponytail: no repeat while held; use a knob for continuous scrolling.
             if (down) ap_wheel_notch(keycode);
             return false;
     }
@@ -886,7 +638,7 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
     uint8_t  hc_host = AP_HC_UNUSED;
     uint16_t hc_kc   = ap_hc_knob_lookup(hc_kcol, &hc_host);
     bool     from_hc = hc_kc != KC_NO;
-    uint16_t kc      = from_hc ? hc_kc : virtual_keycode(2, col);
+    uint16_t kc      = from_hc ? hc_kc : virtual_keycode(1, col);
     if (kc == KC_NO) return;
     // Reset accumulators when effective binding, host, or direction changes.
     if (kc != wh->last_kc || hc_host != wh->last_host || dir != wh->last_dir) {
@@ -936,7 +688,7 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
             ap_hc_knob_commit(hc_host, true);
             ap_hc_knob_fire(kc);
         } else {
-            tap_virtual(2, col);
+            tap_virtual(1, col);
         }
         wh->tick_acc += delta > 0 ? -(int32_t)ap.key_tick : ap.key_tick;
     }
@@ -962,20 +714,10 @@ report_mouse_t pointing_device_task_aplus(report_mouse_t r) {
     r.h += wheel_pending.h;
     wheel_pending.v = wheel_pending.h = 0;
     if (app_mod && !app_down && timer_elapsed32(app_t) >= ploopyvia_config.task_switch_delay) app_release();
-    // Toggled layers clear after idle time, same rules as drag scroll below. Held MO() layers keep a button down.
-    if (ap.layer_timeout && layer_state && !matrix_get_row(0) && timer_elapsed32(ap_activity) >= ap.layer_timeout * 1000UL) {
-        layer_clear();
-        blink(1);
-    }
-    // Toggled drag scroll ends after ds_timeout idle seconds. Only row 0 is real buttons: while any is held
-    // (the P_DRGTD hold or a combo) it stays. Lock, layer and permanent modes are separate flags.
-    if (ap.ds_timeout && ds_state.enabled_bypress && !matrix_get_row(0) && timer_elapsed32(ap_activity) >= ap.ds_timeout * 1000UL) {
+    // Toggled drag scroll ends after ds_timeout idle seconds while no real button is held.
+    if (ap.ds_timeout && ds_state.toggled && !matrix_get_row(0) && timer_elapsed32(ap_activity) >= ap.ds_timeout * 1000UL) {
         better_dragscroll_set_toggled(false);
         blink(1);
-    }
-    if (layer_changed) {
-        layer_changed = false;
-        led_update_better_dragscroll(host_keyboard_led_state());
     }
     uint32_t elapsed = timer_elapsed32(last_read);
     if (elapsed >= WHEEL_POLL_MS) {
@@ -992,7 +734,7 @@ report_mouse_t pointing_device_task_aplus(report_mouse_t r) {
 
 #define COMBO_FLASH_MS 220
 #define ALERT_BLINK_MS 150 // sensor recovery alert: 3 blinks
-#define WAKE_RETRY_MS 500
+#define WAKE_RETRY_MS  500
 #define HEALTH_IDLE_MS 5000 // check the sensor after this long without motion, then at most this often
 
 static uint32_t combo_flash_t;
@@ -1023,15 +765,14 @@ static void hand_anim_task(void) {
         rgblight_set_layer_state(LED_HAND, false);
         return;
     }
-    uint8_t c_old = hand_to_left ? COL_RIGHT : COL_LEFT, c_new = hand_to_left ? COL_LEFT : COL_RIGHT;
-    // ponytail: assumes LED 0 is the left one; swap `first` if the sweep runs the wrong way on the device.
-    uint8_t first = hand_to_left ? 1 : 0;
+    uint8_t c_old   = hand_to_left ? COL_RIGHT : COL_LEFT, c_new = hand_to_left ? COL_LEFT : COL_RIGHT;
+    uint8_t first   = hand_to_left ? 1 : 0;
     uint8_t c_first = phase >= 1 ? c_new : c_old, c_second = phase >= 2 ? c_new : c_old;
-    led_hand_seg[first].hue      = dyn.colour[c_first][0];
-    led_hand_seg[first].sat      = dyn.colour[c_first][1];
-    led_hand_seg[first ^ 1].hue  = dyn.colour[c_second][0];
-    led_hand_seg[first ^ 1].sat  = dyn.colour[c_second][1];
-    rgblight_set_layer_state(LED_HAND, true); // also redraws with the new segment colours
+    led_hand_seg[first].hue     = dyn.colour[c_first][0];
+    led_hand_seg[first].sat     = dyn.colour[c_first][1];
+    led_hand_seg[first ^ 1].hue = dyn.colour[c_second][0];
+    led_hand_seg[first ^ 1].sat = dyn.colour[c_second][1];
+    rgblight_set_layer_state(LED_HAND, true);
 }
 
 // NO_USB_STARTUP_CHECK skips QMK's suspend loop (and its remote wakeup), so wake the host here.
@@ -1072,8 +813,8 @@ void ap_housekeeping(void) {
     sensor_health_task();
     if (!aplus_ready) return;
     // Persistent action colours (priority is the RGB layer order)
-    rgb_layer_set(LED_DRAG, (ap.led_flags & LEDF_DRAG) && (ds_state.enabled_bylock || ds_state.enabled_bypress));
-    rgb_layer_set(LED_SNIPER, (ap.led_flags & LEDF_SNIPER) && (ds_state.sniper_a_enabled || ds_state.sniper_b_enabled));
+    rgb_layer_set(LED_DRAG, (ap.led_flags & LEDF_DRAG) && ds_state.enabled_bypress);
+    rgb_layer_set(LED_SNIPER, (ap.led_flags & LEDF_SNIPER) && ds_state.sniper_a_enabled);
     if (combo_flash_on && timer_elapsed32(combo_flash_t) >= COMBO_FLASH_MS) {
         combo_flash_on = false;
         rgblight_set_layer_state(LED_COMBO, false);
@@ -1111,30 +852,18 @@ void keyboard_post_init_aplus(void) {
 
     eeconfig_read_user_datablock(&ap, APLUS_EE_OFFSET, sizeof(ap));
     if (ap.magic != APLUS_MAGIC) eeconfig_init_user(); // first boot after flashing: defaults for both blocks
-    if (ap.cfg_rev != APLUS_CFG_REV) { // older A+ firmware: only the newer fields get defaults
-        uint8_t prev_rev = ap.cfg_rev > APLUS_CFG_REV ? 0 : ap.cfg_rev;
+    if (ap.cfg_rev != APLUS_CFG_REV) {
         ap_upgrade();
         ap_save();
-        if (prev_rev < 3) { // rev 3: toggled drag scroll ends on any click by default
-            ploopyvia_config_load();
-            ploopyvia_config.dragscroll_enable_end_on_keypress = true;
-            ploopyvia_config_save();
-        }
     }
     // Guard against bad EEPROM bytes: these are divisors / loop steps.
-    ap.div_v = MAX(ap.div_v, 1);
-    ap.div_h = MAX(ap.div_h, 1);
-    ap.key_tick = MAX(ap.key_tick, 16);
-    ap.lowres_tick = MAX(ap.lowres_tick, 16);
-    ap.led_brightness = MIN(ap.led_brightness, 4);
-    ap.flick_threshold = MAX(ap.flick_threshold, 5);
-    ap.orientation &= 7;
-    ap.flick_window = MAX(ap.flick_window, 1);
-    ap.flick_ways &= 1;
-    ap.led_flags &= LEDF_ALL;
-    ap.taphold_flags &= 7;
-    ap.tapping_term = MIN(MAX(ap.tapping_term, 50), 1000);
-    ap.quick_tap_term = MIN(ap.quick_tap_term, 500);
+    ap.div_v           = MAX(ap.div_v, 1);
+    ap.div_h           = MAX(ap.div_h, 1);
+    ap.key_tick        = MAX(ap.key_tick, 16);
+    ap.lowres_tick     = MAX(ap.lowres_tick, 16);
+    ap.led_brightness  = MIN(ap.led_brightness, 4);
+    ap.orientation    &= 7;
+    ap.led_flags      &= LEDF_ALL;
     ap.mac_scroll_pace = MIN(ap.mac_scroll_pace, 120);
     if (ap.left_handed) swap_hands_on();
     dyn_init();

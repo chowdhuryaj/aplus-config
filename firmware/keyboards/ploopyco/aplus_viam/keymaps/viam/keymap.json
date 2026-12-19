@@ -1,10 +1,9 @@
 {
     "version": 1,
-    "notes": "A+ with plodah's Via menus, per-layer knob turns and flick gestures (virtual matrix rows 1-2).",
+    "notes": "A+ v11: 1 flat layer, 2x8 matrix (row 0 buttons, row 1 knobs), Hold-Chords, 16 Combos, 16 Tap Dances.",
     "keymap": "viam",
     "layout": "LAYOUT",
     "modules": [
-        "drashna/pointing_device_accel",
         "plodah/dragscroll_straighten",
         "plodah/pmw_rotation"
     ],

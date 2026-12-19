@@ -24,18 +24,20 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flash  # noqa: E402
 
-KEYMAP_SIZE = flash.LAYERS * flash.CUSTOM_ROWS * flash.COLS * 2  # custom firmware v6+: 512 bytes
-MACRO_SIZE = 3907
+KEYMAP_SIZE = 1 * flash.CUSTOM_ROWS * flash.COLS * 2  # custom firmware v11+: 1 layer x 2 rows = 32 bytes
+MACRO_SIZE = 3543
 
 
 class FakeAPlus:
     """The A+ as flash.py sees it: Raw HID with enough of VIA to back up, restore and reboot."""
 
-    def __init__(self, custom: bool = True, version: int = 10):
+    def __init__(self, custom: bool = True, version: int = 11, layers: int | None = None, rows: int | None = None):
         self.custom, self.version = custom, version
+        self.layers = layers if layers is not None else (1 if (custom and version >= 11) else flash.LAYERS)
+        self.rows = rows if rows is not None else (1 if not custom else 2 if version >= 11 else 4 if version >= 6 else 3)
         self.present = True  # shows up in hid.enumerate
         self.bootloader = False  # RPI-RP2 drive mounted
-        self.keymap = bytearray((i * 7) % 200 for i in range(KEYMAP_SIZE))
+        self.keymap = bytearray(b for i in range(self.layers * self.rows * flash.COLS) for b in (0x00, (i * 7) % 200))
         self.macros = bytearray(MACRO_SIZE)
         self.macros[:3] = b"hi\0"
         self.opens = 0
@@ -58,7 +60,7 @@ class FakeAPlus:
         if d[0] == 0x01:
             r[1:3] = [0, 13]
         elif d[0] == 0x08 and self.custom and d[1] == 0 and d[2] in (130, 232):
-            r[3:5] = [self.version, 0] if d[2] == 130 else [0, 200]
+            r[3:5] = [self.version, 0] if d[2] == 130 else [0, 24]
         elif d[0] == 0x0B and self.custom:
             self.bootloader, self.present = True, False
         elif d[0] == 0x0C:
@@ -70,7 +72,7 @@ class FakeAPlus:
         elif d[0] == 0x0F:
             self.macros[off : off + n] = bytes(d[4 : 4 + n])
         elif d[0] == 0x11:
-            r[1] = flash.LAYERS
+            r[1] = self.layers
         elif d[0] == 0x12:
             r[4 : 4 + n] = self.keymap[off : off + n]
         elif d[0] == 0x13:
@@ -114,7 +116,7 @@ class FakeDevice:
 
 
 def backup_of(aplus: FakeAPlus, **changes) -> dict:
-    b = {"ts": 0, "custom": aplus.custom, "layers": flash.LAYERS, "rows": flash.CUSTOM_ROWS,
+    b = {"ts": 0, "custom": aplus.custom, "layers": aplus.layers, "rows": aplus.rows,
          "keymap_bytes": list(aplus.keymap), "macro_count": 16, "macro_bytes": list(aplus.macros[:28])}
     return {**b, **changes}
 
@@ -213,6 +215,36 @@ class RestoreTests(FlashCase):
         self.assertEqual(flash.main(["--restore"]), 0)
         self.assertEqual(list(self.aplus.keymap[:4]), [0x7E, 0x45, 0x7E, 0x45])
 
+    def test_v10_to_v11_maps_row2_knobs_to_row1_and_zeros_retired(self) -> None:
+        # 8 layers x 4 rows x 8 cols x 2 bytes = 512 bytes
+        row0 = [0x00, 0xD1, 0x7E, 0x1B, 0x7E, 0x09, 0x7E, 0x0D, 0x57, 0x00, 0x52, 0x62, 0x52, 0x21, 0x41, 0x04]
+        row1_flicks = [0x00, 0x4F] * 8
+        row2_knobs = [0x00, 0xD9, 0x00, 0xDA, 0x00, 0xA9, 0x00, 0xAA, 0, 0, 0, 0, 0, 0, 0, 0]
+        row3_ball = [0x00, 0x50] * 8
+        layer0 = row0 + row1_flicks + row2_knobs + row3_ball
+        other_layers = [0x00, 0x04] * (7 * 32)
+        v10_backup = {"ts": 0, "custom": True, "layers": 8, "rows": 4,
+                      "keymap_bytes": layer0 + other_layers, "macro_count": 16, "macro_bytes": list(b"v10\0")}
+        flash.check_backup(v10_backup)
+        self.assertTrue(self.open().restore_backup(v10_backup))
+        # AP_FLICK (7E1B), Sniper B (7E09), PMW_CCW (7E0D), TG(2) (5262), MO(1) (5221), LT(1,KC_A) (4104) zeroed
+        self.assertEqual(list(self.aplus.keymap[:16]),
+                         [0x00, 0xD1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x57, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        self.assertEqual(list(self.aplus.keymap[16:32]), row2_knobs)
+        self.assertEqual(bytes(self.aplus.macros[:4]), b"v10\0")
+
+    def test_v11_to_v10_downgrade_maps_row1_knobs_to_row2(self) -> None:
+        v10 = FakeAPlus(custom=True, version=10)
+        self.enterContext(mock.patch.object(flash, "hid", v10.hid_module()))
+        row0 = [0x00, 0xD1] * 8
+        row_knobs = [0x00, 0xD9, 0x00, 0xDA, 0x00, 0xA9, 0x00, 0xAA, 0, 0, 0, 0, 0, 0, 0, 0]
+        v11_backup = {"ts": 0, "custom": True, "layers": 1, "rows": 2,
+                      "keymap_bytes": row0 + row_knobs, "macro_count": 16, "macro_bytes": list(b"v11\0")}
+        self.assertTrue(self.open().restore_backup(v11_backup))
+        self.assertEqual(list(v10.keymap[0:16]), row0)
+        self.assertEqual(list(v10.keymap[16:32]), [0] * 16)
+        self.assertEqual(list(v10.keymap[32:48]), row_knobs)
+
     def test_restore_reports_what_is_missing(self) -> None:
         self.assertEqual(flash.main(["--restore", str(self.tmp / "nope.json")]), 1)
         self.aplus.present = False
@@ -252,7 +284,7 @@ class ReplyMatchingTests(FlashCase):
 
     def test_reply_to_another_value_id_is_not_taken(self) -> None:
         self.aplus.noise = [[0x08, 0x00, 99, 77], [0x02, 0x03]]
-        self.assertEqual(self.open().cmd([0x08, 0x00, 130])[:4], [0x08, 0x00, 130, 10])
+        self.assertEqual(self.open().cmd([0x08, 0x00, 130])[:4], [0x08, 0x00, 130, 11])
 
     def test_someone_elses_refusal_is_not_taken(self) -> None:
         self.aplus.noise = [[0xFF, 0x05, 99]]
@@ -272,7 +304,7 @@ class ReplyMatchingTests(FlashCase):
         self.assertEqual(self.open().cmd([0x08, 0x00, 232], timeout_ms=150)[0], 0xFF)
 
     def test_commands_without_an_address_match_on_the_id(self) -> None:
-        self.assertEqual(self.open().check([0x11])[:2], [0x11, flash.LAYERS])
+        self.assertEqual(self.open().check([0x11])[:2], [0x11, 1])
         self.assertEqual(self.open().check([0x0D])[:3], [0x0D, MACRO_SIZE >> 8, MACRO_SIZE & 0xFF])
 
     def test_no_reply_times_out(self) -> None:

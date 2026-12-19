@@ -30,15 +30,6 @@
 #define MOUSE_EXTENDED_REPORT
 #define WHEEL_EXTENDED_REPORT
 
-/* How far you have to move the cursor to register a gesture. */
-#define POINTING_DEVICE_GESTURES_THRESHOLD 40
-
-/* Uncomment these lines for pointing device acceleration. */
-//#define POINTING_DEVICE_ACCEL_TAKEOFF 2.0      // lower/higher value = curve takes off more smoothly/abruptly
-//#define POINTING_DEVICE_ACCEL_GROWTH_RATE 0.25 // lower/higher value = curve reaches its upper limit slower/faster
-//#define POINTING_DEVICE_ACCEL_OFFSET 2.2       // lower/higher value = acceleration kicks in earlier/later
-//#define POINTING_DEVICE_ACCEL_LIMIT 0.2        // lower limit of accel curve (minimum acceleration factor)
-
 #define PLOOPY_DRAGSCROLL_MOMENTARY
 #define PLOOPY_DRAGSCROLL_DIVISOR_H 1.0
 #define PLOOPY_DRAGSCROLL_DIVISOR_V 0.3
@@ -63,7 +54,7 @@
 
 #define RGBLIGHT_SLEEP
 #define RGBLIGHT_LAYERS_RETAIN_VAL
-/* On-board lighting is configurable in 4 steps. This variable configures 
+/* On-board lighting is configurable in 4 steps. This variable configures
    the step size in fractions of full brightness (out of 255). */
 #define RGBLIGHT_VAL_STEP 63
 #if RGBLIGHT_VAL_STEP > 63
@@ -72,9 +63,7 @@
 
 /* Define custom colours for effects */
 #define HSV_NAVBLUE             180, 220, 252
-#define HSV_NAVGREEN            66,  240, 252
-#define HSV_GESTUREYELLOW       10,  250, 252
 #define HSV_OPTIONCHANGED       240, 250, 252
 
 /* How long to blink for when an option-change button is pressed. */
-#define OPTION_CHANGE_BLINK_TIMEOUT 200 
+#define OPTION_CHANGE_BLINK_TIMEOUT 200
