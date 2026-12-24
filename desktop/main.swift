@@ -5,10 +5,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     private var window: NSWindow!
     private var webView: WKWebView!
     private var serverProcess: Process?
+    private let serverQueue = DispatchQueue(label: "aplus.server")
+    private let serverLock = NSLock()
     private let serverStdin = Pipe() // held open for the app's whole life: the helper stops when it closes
     private let port: Int = 18427
     // Per-launch secret for the helper this app starts. SystemRandomNumberGenerator is cryptographically secure.
     private let token = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+
+    private func currentServerProcess() -> Process? {
+        serverLock.lock()
+        defer { serverLock.unlock() }
+        return serverProcess
+    }
+
+    private func setServerProcess(_ proc: Process?) {
+        serverLock.lock()
+        serverProcess = proc
+        serverLock.unlock()
+    }
 
     private func findRepoRoot() -> URL {
         var dir = Bundle.main.bundleURL.deletingLastPathComponent()
@@ -40,8 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         }
     }
 
-    private func startServerIfNeeded() {
-        if serverReachable() { return }
+    private func startServerProcess() {
         let repo = findRepoRoot()
         let script = repo.appendingPathComponent("firmware/flash.py").path
         let proc = Process()
@@ -59,21 +72,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         proc.standardError = FileHandle.nullDevice
         do {
             try proc.run()
-            serverProcess = proc
+            setServerProcess(proc)
         } catch {
             NSLog("Failed to launch flash.py: \(error)")
         }
     }
 
-    /// Waits for the helper off the main thread, then loads the page and checks whose helper answered.
-    private func loadWhenServerIsUp() {
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
-            for _ in 0..<120 {
-                if serverReachable() { break }
-                Thread.sleep(forTimeInterval: 0.025)
+    /// Ensures the helper is listening on serverQueue, optionally reloads the page, and checks whose helper answered.
+    private func ensureServerRunning(reload: Bool) {
+        serverQueue.async { [self] in
+            if !serverReachable() {
+                if currentServerProcess()?.isRunning != true {
+                    startServerProcess()
+                }
+                for _ in 0..<120 {
+                    if serverReachable() { break }
+                    Thread.sleep(forTimeInterval: 0.025)
+                }
             }
             DispatchQueue.main.async { [self] in
-                webView.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/")!, cachePolicy: .reloadIgnoringLocalCacheData))
+                if reload {
+                    webView.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/")!, cachePolicy: .reloadIgnoringLocalCacheData))
+                }
                 verifyHelper()
             }
         }
@@ -86,7 +106,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         URLSession.shared.dataTask(with: req) { data, _, _ in
             let status = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
-            if status?["token_ok"] as? Bool == true { return }
+            if status?["token_ok"] as? Bool == true {
+                DispatchQueue.main.async { self.window.title = "Ploopy A+ Config" }
+                return
+            }
             NSLog("The helper on port \(self.port) was not started by this launch of A+ Config")
             DispatchQueue.main.async { self.window.title = "Ploopy A+ Config (helper not started by this app)" }
         }.resume()
@@ -120,12 +143,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     }
 
     @objc private func reloadPage() {
-        webView?.reload()
+        ensureServerRunning(reload: true)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenus()
-        startServerIfNeeded()
 
         let rect = NSRect(x: 0, y: 0, width: 1240, height: 860)
         window = NSWindow(
@@ -150,7 +172,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        loadWhenServerIsUp()
+        ensureServerRunning(reload: true)
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard webView != nil else { return }
+        ensureServerRunning(reload: false)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -160,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     func applicationWillTerminate(_ notification: Notification) {
         // SIGTERM makes flash.py release the A+ and exit. If the app dies without getting here,
         // the closed stdin pipe stops the helper instead (--exit-with-parent).
-        if let proc = serverProcess, proc.isRunning {
+        if let proc = currentServerProcess(), proc.isRunning {
             proc.terminate()
         }
     }

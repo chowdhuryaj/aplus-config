@@ -108,8 +108,17 @@ const DRAG_TD_KEY = [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle
 const SCROLL_MODE_KEY = [0x7E5E, 'AP_SCROLL_MODE', 'Scroll mode', 'Toggle smooth hi-res vs discrete notch scrolling on Windows/Linux (1 blink = discrete, 2 blinks = smooth)'];
 
 let byCode, byName;
-export const TD_COUNT = 16, COMBO_COUNT = 16, COMBO_GLOBAL = 255;
-export const HC_COUNT = 24, HOST_COUNT = 8, COLOUR_COUNT = 8, HC_UNUSED = 255;
+export const TD_COUNT = 16;
+export const HC_COUNT = 128, HOST_COUNT = 8, COLOUR_COUNT = 8, HC_UNUSED = 255;
+// Direct RMB waits for release or motion. A Tap Dance still owns its own timing.
+export const rightClickOnRelease = (version, code) => version >= 19 && code === 0xD2;
+// Match remember_drag_host in aplus_dynamic.c, including a dance's hold fallback.
+export function workstationDrag(version, code, readDance) {
+  if (!(version >= 18)) return false;
+  const i = tdIndex(code);
+  if (i >= 0) code = readDance(i, 'hold') || readDance(i, 'tap');
+  return code >= 0xD2 && code <= 0xD5;
+}
 export const HC_MODES = [
   { id: 1, name: 'Smart', label: 'Smart (Move-Unblock)', tip: 'Buffers click briefly; unblocks on ball roll (staying armed for mid-drag chords) or skips click if a chord fires.' },
   { id: 0, name: 'Live', label: 'Live (Pass-Through)', tip: 'Sends press immediately (0 ms lag). Best for rapid clicking/dragging; stays armed for mid-drag chords.' },
@@ -117,17 +126,56 @@ export const HC_MODES = [
 ];
 export const HC_BALL_ACTIONS = [[0, 'Normal cursor'], [1, 'Drag scroll']];
 export const HC_KNOB_NAMES = ['Knob L ↑', 'Knob L ↓', 'Knob R ↑', 'Knob R ↓'];
-export const packHostCfg = ({ mode = 0, liveRelease = false, ballAction = 0 } = {}) =>
-  (mode & 3) | (liveRelease ? 4 : 0) | ((ballAction & 3) << 3);
+export const HC_BALL_DIRS = [
+  { dir: 0, bit: 12, mask: 0x1000, name: 'Ball ↑', label: 'Roll Up', arrow: '↑' },
+  { dir: 1, bit: 13, mask: 0x2000, name: 'Ball ↓', label: 'Roll Down', arrow: '↓' },
+  { dir: 2, bit: 14, mask: 0x4000, name: 'Ball ←', label: 'Roll Left', arrow: '←' },
+  { dir: 3, bit: 15, mask: 0x8000, name: 'Ball →', label: 'Roll Right', arrow: '→' },
+];
+export const HC_BALL_NAMES = HC_BALL_DIRS.map(d => d.name);
+export const BALL_RATE_PRESETS = [
+  { id: 'linear', name: 'Linear (Fixed)', rateMin: 0, rateMax: 0, speedLow: 200, speedHigh: 2000, curve: 10 },
+  { id: 'precision', name: 'Precision → Fast', rateMin: 3, rateMax: 40, speedLow: 200, speedHigh: 2000, curve: 18 },
+  { id: 'ramp', name: 'Smooth Ramp', rateMin: 4, rateMax: 30, speedLow: 200, speedHigh: 2000, curve: 10 },
+  { id: 'gentle', name: 'Gentle / Tabs', rateMin: 2, rateMax: 10, speedLow: 200, speedHigh: 1500, curve: 7 },
+];
+// Matches hc_curve_q16() in aplus_dynamic.c: piecewise linear across [u^0.5, u^1, u^1.5, u^2, u^2.5, u^3].
+export function ballCurve(u, curveTenths = 10) {
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  const s = Math.sqrt(u), u2 = u * u;
+  const p = [s, u, u * s, u2, u2 * s, u2 * u];
+  const c = Math.min(Math.max(Math.round(curveTenths), 5), 30);
+  const idx = Math.floor((c - 5) / 5), frac = (c - 5) % 5;
+  return frac ? (p[idx] * (5 - frac) + p[idx + 1] * frac) / 5 : p[idx];
+}
+// Matches hc_ball_gain_q16() / Fixed-distance behavior in aplus_dynamic.c (repeats/sec for speedCps).
+export function ballRepeatRate(speedCps, { thresh = 40, rateMin = 0, rateMax = 0, speedLow = 200, speedHigh = 2000, curve = 10 } = {}) {
+  const v = Math.max(0, speedCps);
+  if (rateMin <= 0) {
+    const raw = v / Math.max(10, thresh);
+    return rateMax > 0 ? Math.min(raw, rateMax) : raw;
+  }
+  const rMin = Math.min(Math.max(rateMin, 1), 60);
+  const rMax = Math.max(rMin, Math.min(rateMax, 100));
+  const vLo = Math.min(Math.max(speedLow, 50), 4000);
+  const vHi = Math.max(vLo + 1, Math.min(speedHigh, 8000));
+  if (v <= vLo) return rMin * (v / vLo);
+  if (v >= vHi || rMax === rMin) return rMax;
+  return rMin + (rMax - rMin) * ballCurve((v - vLo) / (vHi - vLo), curve);
+}
+export const packHostCfg = ({ mode = 0, liveRelease = false, ballAction = 0, ballOneshot = false } = {}) =>
+  (mode & 3) | (liveRelease ? 4 : 0) | ((ballAction & 3) << 3) | (ballOneshot ? 32 : 0);
 export const unpackHostCfg = v => ({
   mode: (v & 3) === 3 ? 0 : (v & 3),
   liveRelease: !!(v & 4),
-  ballAction: ((v >> 3) & 3) === 3 ? 0 : ((v >> 3) & 3),
+  ballAction: ((v >> 3) & 3) > 1 ? 0 : ((v >> 3) & 3),
+  ballOneshot: !!(v & 32),
 });
-// Left-hand mirror of row 0 (keymap.c hand_swap_config) and knob dirs (bits 8..11). An involution.
+// Left-hand mirror of row 0 (keymap.c hand_swap_config) and knob dirs (bits 8..11). Screen-space ball dirs (bits 12..15) stay unmirrored. An involution.
 export const mirrorCol = c => [5, 4, 3, 2, 1, 0, 7, 6][c];
 export const mirrorMask = m => [0, 1, 2, 3, 4, 5, 6, 7].reduce((out, c) => m >> c & 1 ? out | 1 << mirrorCol(c) : out, 0);
-export const mirrorTriggerMask = m => mirrorMask(m & 0xFF) | [0, 1, 2, 3].reduce((out, k) => m >> (8 + k) & 1 ? out | 1 << (8 + (k ^ 2)) : out, 0);
+export const mirrorTriggerMask = m => mirrorMask(m & 0xFF) | [0, 1, 2, 3].reduce((out, k) => m >> (8 + k) & 1 ? out | 1 << (8 + (k ^ 2)) : out, 0) | (m & 0xF000);
 
 // Tap dance slot bookkeeping. `vals` is a Map or plain object of setting values by id.
 export const TD_FIELD_KEYS = ['tap', 'hold', 'dtap', 'taphold'];
@@ -137,7 +185,7 @@ export const OS_USER_FIRST = 0x7E40, OS_USER_LAST = 0x7E5D;
 export const isOsKeycode = code => code === 0x7E1E || code === 0x7E1F || (code >= OS_USER_FIRST && code <= OS_USER_LAST);
 // Match td_event in aplus_dynamic.c. TD(0) resolves directly to drag scroll.
 // v11 removes AP_FLICK, Sniper B, PMW_* rotation keys, LT/MT, and layer keys from tap dances.
-export function tdSupports(code, version = 11) {
+export function tdSupports(code, version = 16) {
   if (!Number.isInteger(code) || code < 2 || code > 0xFFFF) return false;
   if (version >= 11) {
     if (code < 0x2000 || isOsKeycode(code)) return true;
@@ -163,7 +211,6 @@ export function tdRefCount(keymap, vals, i) {
   let n = (keymap ? keymap.flat() : []).filter(c => c === code).length;
   if (vals) {
     const get = getter(vals);
-    for (let j = 0; j < COMBO_COUNT; j++) if (get(`id_ap_combo${j}_out`) === code) n++;
     for (let j = 0; j < HC_COUNT; j++) if (get(`id_ap_hc${j}_out`) === code) n++;
   }
   return n;
@@ -324,33 +371,122 @@ export const withMods = (code, mods, holdTap) => !mods ? code : (holdTap ? 0x200
 // Text is typed as-is; {{ and }} type a literal { and }. {KC_A} tap, {KC_LCTL,KC_C} chord, {+KC_X} press, {-KC_X} release, {250} wait ms.
 const PRE = 1, TAP = 1, DOWN = 2, UP = 3, DELAY = 4;
 
-export function macroToBytes(text) {
-  const out = [];
+// Use the same parser for the step editor, imported VIA text and the device writer.
+export function macroSteps(text) {
+  const steps = [];
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if ((ch === '{' || ch === '}') && text[i + 1] === ch) { out.push(ch.charCodeAt(0)); i++; continue; }
-    if (ch === '{') {
+    if ((ch === '{' || ch === '}') && text[i + 1] === ch) i++;
+    else if (ch === '{') {
       const end = text.indexOf('}', i);
       if (end < 0) throw new Error('Missing }');
       const body = text.slice(i + 1, end).trim();
       i = end;
-      if (/^\d+$/.test(body)) { out.push(PRE, DELAY, ...[...body].map(c => c.charCodeAt(0)), 0x7C); continue; }
+      if (/^\d+$/.test(body)) { steps.push({ kind: 'wait', ms: body }); continue; }
       const keys = args(body);
       if (keys.length === 1 && /^[+-]/.test(keys[0])) {
-        out.push(PRE, keys[0][0] === '+' ? DOWN : UP, macroKey(keys[0].slice(1)));
-        continue;
-      }
-      const codes = keys.map(macroKey);
-      if (codes.length === 1) { out.push(PRE, TAP, codes[0]); continue; }
-      codes.forEach(c => out.push(PRE, DOWN, c));
-      [...codes].reverse().forEach(c => out.push(PRE, UP, c));
+        steps.push({ kind: keys[0][0] === '+' ? 'down' : 'up', codes: [macroKey(keys[0].slice(1))] });
+      } else steps.push({ kind: 'key', codes: keys.map(macroKey) });
       continue;
     }
-    const c = ch.charCodeAt(0);
-    if ((c < 0x20 || c > 0x7E) && ch !== '\n' && ch !== '\t') throw new Error(`Can't type "${ch}" in a macro`);
-    out.push(c);
+    if (!/[\x20-\x7e\n\t]/.test(ch)) throw new Error(`Can't type "${ch}" in a macro`);
+    if (steps.at(-1)?.kind === 'text') steps.at(-1).text += ch;
+    else steps.push({ kind: 'text', text: ch });
+  }
+  // Firmware expands shortcuts into downs and reversed ups. Fold only byte-identical pairs.
+  const result = [];
+  for (let i = 0; i < steps.length; i++) {
+    if (steps[i].kind !== 'up') { result.push(steps[i]); continue; }
+    let count = 0;
+    while (result.at(-1 - count)?.kind === 'down' && steps[i + count]?.kind === 'up' &&
+           result.at(-1 - count).codes[0] === steps[i + count].codes[0]) count++;
+    if (count < 2) { result.push(steps[i]); continue; }
+    const codes = result.splice(-count).map(s => s.codes[0]);
+    result.push({ kind: 'key', codes });
+    i += count - 1;
+  }
+  return result;
+}
+
+export function macroText(steps) {
+  return steps.map(s => {
+    if (s.kind === 'text') return s.text.replace(/[{}]/g, '$&$&');
+    if (s.kind === 'wait') {
+      if (!/^\d+$/.test(s.ms)) throw new Error('Enter a whole number of milliseconds.');
+      return `{${s.ms}}`;
+    }
+    const prefix = s.kind === 'down' ? '+' : s.kind === 'up' ? '-' : '';
+    return '{' + prefix + s.codes.map(nameOf).join(',') + '}';
+  }).join('');
+}
+
+export function macroToBytes(text) {
+  const out = [];
+  for (const s of macroSteps(text)) {
+    if (s.kind === 'text') { for (const ch of s.text) out.push(ch.charCodeAt(0)); }
+    else if (s.kind === 'wait') {
+      out.push(PRE, DELAY);
+      for (const digit of s.ms) out.push(digit.charCodeAt(0));
+      out.push(0x7C);
+    }
+    else if (s.kind === 'key' && s.codes.length > 1) {
+      for (const c of s.codes) out.push(PRE, DOWN, c);
+      for (const c of [...s.codes].reverse()) out.push(PRE, UP, c);
+    } else out.push(PRE, s.kind === 'down' ? DOWN : s.kind === 'up' ? UP : TAP, s.codes[0]);
   }
   return out;
+}
+
+// KeyboardEvent.code follows the physical key. Match QMK's USB usages, including the keypad.
+const physicalKeys = new Map();
+function mapCodes(first, names) {
+  names.split(' ').forEach((name, i) => physicalKeys.set(name, first + i));
+}
+mapCodes(0x28, 'Enter Escape Backspace Tab Space Minus Equal BracketLeft BracketRight Backslash IntlHash Semicolon Quote Backquote Comma Period Slash CapsLock');
+mapCodes(0x46, 'PrintScreen ScrollLock Pause Insert Home PageUp Delete End PageDown ArrowRight ArrowLeft ArrowDown ArrowUp');
+mapCodes(0x53, 'NumLock NumpadDivide NumpadMultiply NumpadSubtract NumpadAdd NumpadEnter Numpad1 Numpad2 Numpad3 Numpad4 Numpad5 Numpad6 Numpad7 Numpad8 Numpad9 Numpad0 NumpadDecimal IntlBackslash ContextMenu Power NumpadEqual');
+mapCodes(0xA8, 'AudioVolumeMute AudioVolumeUp AudioVolumeDown MediaTrackNext MediaTrackPrevious MediaStop MediaPlayPause');
+for (const k of KEYS) {
+  if (k.group === 'Letters') physicalKeys.set('Key' + k.label, k.code);
+  if (k.group === 'Numbers') physicalKeys.set('Digit' + k.label, k.code);
+  if (k.group === 'F-keys') physicalKeys.set(k.label, k.code);
+}
+
+export function recordedKey(e, shortcut = false, right = new Set()) {
+  if (e.repeat || /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(e.code)) return null;
+  if (e.isComposing || (e.key === 'Dead' && !shortcut && !e.altKey)) throw new Error('Composition keys cannot be recorded.');
+  const code = physicalKeys.get(e.code);
+  if (!code) throw new Error(`Unsupported key: ${e.code || e.key}`);
+  // Group ordinary typing into editable text. Keep explicit shortcuts and keypad taps physical.
+  if (!shortcut && !e.ctrlKey && !e.altKey && !e.metaKey && /^[ -~]$/.test(e.key) &&
+      (code < 0x28 || (code >= 0x2c && code <= 0x38))) return { kind: 'text', text: e.key };
+  return recordedChord(e, code, right);
+}
+
+export function recordedChord(e, code, right) {
+  const codes = [];
+  for (const [i, flag] of ['ctrlKey', 'shiftKey', 'altKey', 'metaKey'].entries()) {
+    if (e[flag]) codes.push((right.has(i) ? 0xe4 : 0xe0) + i);
+  }
+  return { kind: 'key', codes: [...codes, code] };
+}
+
+export class MacroRecording {
+  steps = [];
+  last = null;
+  constructor(timing = 'none') { this.timing = timing; }
+  add(step, now) {
+    if (!step) return;
+    const pause = now - this.last;
+    if (this.last !== null) {
+      const ms = this.timing === 'every' ? Math.round(pause)
+        : this.timing === 'pauses' && pause >= 250 ? Math.min(10000, Math.round(pause / 50) * 50) : 0;
+      if (ms > 0) this.steps.push({ kind: 'wait', ms: String(ms) });
+    }
+    this.last = now;
+    if (step.kind === 'text' && this.steps.at(-1)?.kind === 'text') this.steps.at(-1).text += step.text;
+    else this.steps.push(step);
+  }
 }
 
 function macroKey(s) {
@@ -630,7 +766,7 @@ export class FakeAPlus {
   constructor({ custom = false } = {}) {
     this.custom = custom;
     this.values = new Map(); // custom settings by "channel,id,index bytes", as the firmware keys them
-    if (custom) { // v11 defaults (keymap.c, aplus_dynamic.c, ploopy_via.h)
+    if (custom) { // v20 defaults (keymap.c, aplus_dynamic.c, ploopy_via.h)
       const set = (key, ...b) => this.values.set(key, b);
       set('0,1', 0); // active DPI preset
       set('0,28', 1); // drag scroll ends on click
@@ -642,18 +778,23 @@ export class FakeAPlus {
       set('0,123', 2); set('0,124', 1); // div_v=2, div_h=1
       set('0,125', 0, 240); set('0,126', 0, 240); // lowres_tick=240, key_tick=240
       set('0,127', 0); set('0,128', 0); // invert_l/r
-      set('0,130', 11); // A+ firmware version 11
+      set('0,130', 20);
+      set('0,162', 0);
+      for (const slot of [0,1]) motionPresets.Linear.forEach((n,i) => set(`0,163,${slot},${i}`, n));
       set('0,131', 0); // drag_lines
       set('0,132', 0); // orientation 0°
       set('0,133', 30); // drag scroll idle exit 30 s
       set('0,139', 45); // macOS discrete scroll pace (ms)
-      set('0,142', 0, 50); // combo_term = 50 ms
       set('0,144', 0x1F); // 5 LED action flags
-      set('0,145', 1); // combo_mirror
-      set('0,153', 6); set('0,154', 0, 0); // hc_move_thresh = 6, hc_unblock_ms = 0
+      set('0,145', 1); // hc_mirror
+      set('0,153', 6); set('0,154', 0, 0); set('0,155', 0, 0); set('0,156', 0, 40); // hc_move_thresh = 6, hc_unblock_ms = 0, hc_hold_term = 0 ms, ball_thresh = 40
+      set('0,157', 0); set('0,158', 0); set('0,159', 0, 200); set('0,160', 7, 208); set('0,161', 10); // ball_rate_min=0, max=0, speed_low=200, speed_high=2000, curve=10
       set('0,152,0', 1); // BL defaults to Smart
       for (let c = 1; c < HOST_COUNT; c++) set(`0,152,${c}`, 2); // others default to Deferred
-      for (let i = 0; i < HC_COUNT; i++) set(`0,151,${i},0`, HC_UNUSED);
+      for (let i = 0; i < HC_COUNT; i++) {
+        set(`0,151,${i},0`, HC_UNUSED);
+        set(`0,151,${i},4`, 0);
+      }
       for (let i = 0; i < TD_COUNT; i++) set(`0,140,${i},4`, 0, 200);
       [[180, 220], [240, 250], [135, 240], [220, 240], [85, 240], [30, 250], [195, 240], [0, 255]]
         .forEach(([h, s], i) => set(`0,143,${i}`, h, s)); // stock colours (aplus_dynamic.c dyn_defaults)
@@ -661,7 +802,7 @@ export class FakeAPlus {
       set('0,23', 32); set('0,24', 32); set('0,22', 1); // dragscroll divisors & invert_v
     }
     this.keymap = this.defaults();
-    this.macro = new Uint8Array(custom ? 3543 : 3907); // matches v11 ELF nvm_dynamic_keymap_macro_size (0x0DD7)
+    this.macro = new Uint8Array(custom ? 2967 : 3907); // matches v20 ELF nvm_dynamic_keymap_macro_size (0x0B97)
     this.pressed = 0;
   }
   defaults() {
@@ -675,8 +816,8 @@ export class FakeAPlus {
       ...Array.from({ length: 5 }, () => Array(8).fill(1)),
     ];
   }
-  // Index bytes after the value id: tap dance / combo / hold-chord fields [slot, field], host / colour / DPI [slot].
-  static indexBytes(id) { return id === 140 || id === 141 || id === 151 ? 2 : id === 143 || id === 152 || id === 31 ? 1 : 0; }
+  // Index bytes after the value id: tap dance / hold-chord fields [slot, field], host / colour / DPI [slot].
+  static indexBytes(id) { return id === 140 || id === 151 || id === 163 ? 2 : id === 143 || id === 152 || id === 31 ? 1 : 0; }
   // keymap byte n (as in 0x12/0x13): which layer, key index and half of the code
   at(n) { const per = this.keymap[0].length * 2; return [this.keymap[n / per | 0], n % per >> 1, !(n & 1)]; }
   async cmd(req) {
@@ -699,6 +840,27 @@ export class FakeAPlus {
       case 0x13: for (let k = 0; k < c; k++) { const [l, i, hi] = this.at((a << 8 | b) + k); l[i] = hi ? req[4 + k] << 8 | l[i] & 0xFF : l[i] & 0xFF00 | req[4 + k]; } break;
       case 0x07: case 0x08: case 0x09: {
         if (!this.custom) { r[0] = 0xFF; break; }
+        if (a === 0 && b === 164) {
+          if (id === 7) {
+            this.trial = null;
+            if (c === 1) this.trial = {end:Date.now()+60000, profile:req.slice(5,19)};
+            if (c === 2) {
+              this.values.set('0,162',[req[4]]);
+              req.slice(5,19).forEach((n,i) => this.values.set(`0,163,${req[4]},${i}`,[n]));
+            }
+          } else if (id === 8) {
+            if (this.trial?.end <= Date.now()) this.trial = null;
+            const slot = this.values.get('0,162')[0];
+            r.set([+!!this.trial,this.trial ? Math.ceil((this.trial.end-Date.now())/1000) : 0,slot,
+              ...(this.trial?.profile ?? motionFields.map((_,i) => this.values.get(`0,163,${slot},${i}`)[0]))],3);
+          }
+          break;
+        }
+        if (a === 0 && b === 165) {
+          if (id === 7) this.sampling = c;
+          if (id === 8) r[3] = this.sampling || 0;
+          break;
+        }
         const n = FakeAPlus.indexBytes(b), key = [...req.slice(1, 3 + n)].join(','); // [channel, id, ...index bytes]
         if (id === 0x08 && a === 0 && b === 232) { r[3] = 0; r[4] = 24; break; }
         if (id === 0x07) this.values.set(key, [...req.slice(3 + n)]);
@@ -709,4 +871,93 @@ export class FakeAPlus {
     }
     return r;
   }
+}
+
+// v17. Byte order matches aplus_motion.c. Only 162 and 163 participate in
+// backups. A complete preview or commit fits in a single 32-byte HID report.
+export const motionFields = [
+  ['fine', 'Precision', 5, 60], ['cruise', 'Cruise', 5, 60], ['flick', 'Flick', 5, 60],
+  ['slow', 'Cruise starts', 2, 100], ['fast', 'Full flick', 5, 200],
+  ['stability', 'Stability', 0, 100], ['radius', 'Jitter radius', 1, 8], ['window', 'Speed window', 4, 40],
+  ['axis', 'Adaptive axis lock', 0, 95], ['reverse', 'Ball reversal guard', 0, 12],
+  ['ballBoost', 'Ball acceleration', 0, 150], ['knobBoost', 'Knob acceleration', 0, 150],
+  ['ballSpeed', 'Ball speed', 25, 200], ['knobSpeed', 'Knob speed', 25, 200],
+];
+export const motionPresets = {
+  'Steady PIP': [11,20,33,16,30,65,2,16,65,2,35,20,90,100],
+  Productivity: [16,20,44,16,30,30,2,12,50,1,65,45,100,100],
+  FPS: [17,17,17,16,30,0,1,8,0,0,0,0,100,100],
+  Linear: [20,20,20,16,30,0,2,16,0,0,0,0,100,100],
+};
+export const motionId = (slot, field) => 'id_ap_motion' + slot + '_' + motionFields[field][0];
+export const motionFrom = (vals, slot) => motionFields.map((_, i) => vals.get(motionId(slot, i)));
+export const validMotion = a => a?.length === motionFields.length && motionFields.every(([, , lo, hi], i) =>
+  Number.isInteger(a[i]) && a[i] >= lo && a[i] <= hi);
+export function motionGain(p, speed) {
+  const lo = p[3]*25, hi = Math.max(p[4]*100, lo*2);
+  const ramp = (a, b) => {
+    const t = Math.min(1024, Math.max(0, Math.floor((speed-a)*1024/(b-a))));
+    return Math.floor(t*t*(3072-2*t)/1048576);
+  };
+  return Math.floor((p[0]*1024 + (p[1]-p[0])*ramp(Math.floor(lo/2),lo) +
+    (p[2]-p[1])*ramp(hi*.6,hi))/20)/1024;
+}
+export async function motionStatus(dev) {
+  const r = await check(dev,[8,0,164]);
+  const profile = Array.from(r.slice(6,6+motionFields.length));
+  if (r[2] !== 164 || !validMotion(profile) || r[5] > 1) throw Error('Motion readback failed. Reconnect the A+ running v17.');
+  return {preview:!!r[3], seconds:r[4], active:r[5], profile};
+}
+export async function setMotion(dev, mode, slot = 0, profile = []) {
+  if (![0,1,2].includes(mode) || ![0,1].includes(slot) || (mode && !validMotion(profile))) throw Error('Invalid motion profile.');
+  await check(dev,[7,0,164,mode,slot,...profile]);
+  const state = await motionStatus(dev);
+  if (state.preview !== (mode === 1) || (mode === 2 && state.active !== slot) ||
+      (mode && profile.some((n,i) => n !== state.profile[i]))) throw Error('Profile verification failed. Reconnect and check the active grip.');
+  return state;
+}
+export async function sampleMotion(dev, start) {
+  if (start != null) return check(dev,[7,0,165,+start]);
+  const r = await check(dev,[8,0,165]);
+  if (!r[3]) throw Error('Measurement expired. Start again.');
+  const view = new DataView(Uint8Array.from(r).buffer);
+  return {travel:view.getUint32(4), peak:view.getUint32(8), radius:view.getUint32(12)};
+}
+
+// Suggest small changes from measurements only. Flat presets stay flat.
+export function tuneMotion(base, {rest, aim, rolls, scroll = {}}) {
+  const p = base.slice(), notes = [];
+  const flat = base[0] === base[1] && base[1] === base[2] && !base[5];
+  if (!flat && rest) {
+    const jitter = Math.max(0, rest.travel - rest.radius);
+    p[5] = Math.round(Math.min(90, Math.max(0, base[5]*.6 + Math.min(40,jitter*2))));
+    p[6] = Math.min(6,Math.max(1,Math.ceil(rest.radius/2)));
+    notes.push('Resting movement set stability to ' + p[5] + '%.');
+  }
+  if (aim) {
+    const adjust = aim.overshoot > .12 || aim.slips/aim.count >= .2 || aim.accuracy < .9 ? -1 :
+      aim.ms > 900 && aim.overshoot < .04 ? 1 : 0;
+    p[0] = Math.max(5,Math.min(60,p[0]+adjust));
+    if (flat) p[2] = p[1] = p[0];
+    if (adjust) notes.push((flat ? 'Constant gain' : 'Precision gain') + (adjust < 0 ? ' reduced to limit corrections.' : ' raised for slow, accurate hits.'));
+  }
+  if (!flat && rolls?.slow && rolls.fast > rolls.slow) {
+    p[3] = Math.max(2,Math.min(100,Math.round(rolls.slow/25)));
+    p[4] = Math.max(5,Math.ceil(p[3]/2),Math.min(200,Math.round(rolls.fast/100)));
+    notes.push('Rolls set the speed transitions to ' + p[3]*25 + ' and ' + p[4]*100 + ' counts/s.');
+  }
+  for (const [key, index] of [['ball',12],['knob',13]]) {
+    const run = scroll[key];
+    if (!run) continue;
+    if (run.reversals || run.error < -18) {
+      p[index] = Math.max(25,p[index]-10);
+      if (key === 'ball') p[9] = Math.min(12,p[9]+1);
+      notes.push((key === 'ball' ? 'Ball' : 'Knob') + ' speed reduced after passing the stop line.');
+    }
+    if (key === 'ball' && run.side > 5) {
+      p[8] = Math.min(95,Math.max(50,p[8]+10));
+      notes.push('Side travel increased the adaptive axis lock.');
+    }
+  }
+  return {profile:p, notes};
 }

@@ -1,4 +1,4 @@
-"""Build firmware/aplus-viam.json (VIA v3 definition) for A+ firmware v11.
+"""Build firmware/aplus-viam.json (VIA v3 definition) for A+ firmware v17+.
 Self-contained: no external plodah checkout required.
 Usage:
   python3 firmware/make_json.py
@@ -57,7 +57,25 @@ keymap = [
 button_names = ['BL', 'TLL', 'TL', 'TR', 'TRR', 'BR', 'Knob L', 'Knob R']
 colour_names = [
     'Base', 'Confirm blink', 'Right-hand mode', 'Left-hand mode',
-    'Drag scroll', 'Sniper DPI', 'Combo / hold-chord flash', 'Sensor recovery alert',
+    'Drag scroll', 'Sniper DPI', 'Hold-Chord flash', 'Sensor recovery alert',
+]
+
+# One byte per field in aplus_motion.c. Settings use wire units so restore is lossless.
+motion_fields = [
+    ('fine', 'Precision (5% steps)', 5, 60),
+    ('cruise', 'Cruise (5% steps)', 5, 60),
+    ('flick', 'Flick (5% steps)', 5, 60),
+    ('slow', 'Cruise threshold (25 counts/s steps)', 2, 100),
+    ('fast', 'Flick threshold (100 counts/s steps)', 5, 200),
+    ('stability', 'Stability (%)', 0, 100),
+    ('radius', 'Jitter radius (counts)', 1, 8),
+    ('window', 'Speed window (ms)', 4, 40),
+    ('axis', 'Adaptive axis (%)', 0, 95),
+    ('reverse', 'Ball reversal guard (counts)', 0, 12),
+    ('ballBoost', 'Ball scroll boost (%)', 0, 150),
+    ('knobBoost', 'Knob scroll boost (%)', 0, 150),
+    ('ballSpeed', 'Ball scroll speed (%)', 25, 200),
+    ('knobSpeed', 'Knob scroll speed (%)', 25, 200),
 ]
 
 menus = [
@@ -117,6 +135,15 @@ menus = [
             r('Toggled drag scroll ends after idle seconds (0 = never)', 'id_ap_ds_timeout', 133, 0, 120),
         ]},
     ]},
+    {'label': 'Motion', 'showIf': '{id_ap_version} >= 17', 'content': [
+        {'label': 'Active profile', 'content': [
+            dd('Grip', 'id_ap_motion_active', 162, [['Fingertip', 0], ['PIP joint', 1]]),
+        ]},
+        *[{'label': name, 'content': [
+            r(label, f'id_ap_motion{slot}_{key}', 163, lo, hi, slot, field)
+            for field, (key, label, lo, hi) in enumerate(motion_fields)
+        ]} for slot, name in enumerate(['Fingertip', 'PIP joint'])],
+    ]},
     {'label': 'Lighting', 'content': [
         {'label': 'Action lighting', 'content': [
             r('Light up on', 'id_ap_led_flags', 144, 0, 31),
@@ -136,35 +163,35 @@ menus = [
         ]}
         for i in range(16)
     ]},
-    {'label': 'Combos', 'content': [
-        {'label': 'Combo timing', 'content': [
-            r('Keys must be pressed within (ms)', 'id_ap_combo_term', 142, 10, 500),
-            t('Mirror combos and hold-chords in left-hand mode', 'id_ap_combo_mirror', 145),
-        ]},
-        *[
-            {'label': f'Combo {i + 1}', 'content': [
-                r('Physical buttons (bitmask)', f'id_ap_combo{i}_mask', 141, 0, 255, i, 0),
-                k('Sends', f'id_ap_combo{i}_out', 141, i, 2),
-            ]}
-            for i in range(16)
-        ],
-    ]},
     {'label': 'Hold-Chords', 'content': [
         {'label': 'Hold-Chord settings', 'content': [
-            r('Smart unblock distance (ball counts)', 'id_ap_hc_move_thresh', 153, 1, 60),
+            {**r('Hold activation time (ms, 0 = instant)', 'id_ap_hc_hold_term', 155, 0, 500), 'showIf': '{id_ap_version} >= 13'},
+            {**r('Ball gesture distance (ball counts)', 'id_ap_hc_ball_thresh', 156, 10, 1000), 'showIf': '{id_ap_version} >= 15'},
+            {**r('Ball slow repeat rate (repeats/s, 0 = fixed distance)', 'id_ap_hc_ball_rate_min', 157, 0, 60), 'showIf': '{id_ap_version} >= 16'},
+            {**r('Ball max repeat rate (repeats/s, 0 = unlimited)', 'id_ap_hc_ball_rate_max', 158, 0, 100), 'showIf': '{id_ap_version} >= 16'},
+            {**r('Ball slow speed (counts/s)', 'id_ap_hc_ball_speed_low', 159, 50, 4000), 'showIf': '{id_ap_version} >= 16'},
+            {**r('Ball fast speed (counts/s)', 'id_ap_hc_ball_speed_high', 160, 200, 8000), 'showIf': '{id_ap_version} >= 16'},
+            {**r('Ball repeat speed curve (tenths, 10 = 1.0 linear)', 'id_ap_hc_ball_rate_curve', 161, 5, 30), 'showIf': '{id_ap_version} >= 16'},
+            r('Move-unblock distance for Smart mode (ball counts)', 'id_ap_hc_move_thresh', 153, 1, 60),
             r('Smart auto-unblock delay (ms, 0 = move only)', 'id_ap_hc_unblock_ms', 154, 0, 2000),
+            t('Mirror Hold-Chords in left-hand mode', 'id_ap_combo_mirror', 145),
         ]},
         {'label': 'Host button modes', 'content': [
-            r(f'{n} host config', f'id_ap_hc_host{c}', 152, 0, 15, c)
+            r(f'{n} host config', f'id_ap_hc_host{c}', 152, 0, 63, c)
             for c, n in enumerate(button_names)
         ]},
         *[
-            {'label': f'Hold-Chord {i + 1}', 'content': [
-                dd('Hold button', f'id_ap_hc{i}_hold', 151, [['Unused', 255], *[[n, c] for c, n in enumerate(button_names)]], i, 0),
-                r('Trigger buttons / knob (bitmask)', f'id_ap_hc{i}_triggers', 151, 0, 4095, i, 1),
-                k('Sends', f'id_ap_hc{i}_out', 151, i, 3),
-            ]}
-            for i in range(24)
+            {
+                'label': f'Hold-Chord {i + 1}',
+                **({'showIf': '{id_ap_version} >= ' + ('20' if i >= 32 else '14')} if i >= 24 else {}),
+                'content': [
+                    dd('Hold button', f'id_ap_hc{i}_hold', 151, [['Unused', 255], *[[n, c] for c, n in enumerate(button_names)]], i, 0),
+                    {**r('Nested hold buttons (bitmask)', f'id_ap_hc{i}_sub', 151, 0, 255, i, 4), 'showIf': '{id_ap_version} >= 14'},
+                    r('Trigger buttons / knob / ball (bitmask)', f'id_ap_hc{i}_triggers', 151, 0, 65535, i, 1),
+                    k('Sends', f'id_ap_hc{i}_out', 151, i, 3),
+                ],
+            }
+            for i in range(128)
         ],
     ]},
 ]

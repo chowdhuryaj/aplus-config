@@ -18,17 +18,49 @@ The wrapper starts the local USB helper. You can also run `./firmware/flash.py -
 
 ## Features
 
-- Custom firmware v11: 1 flat layer (`2×8` matrix: 8 buttons on row 0, 4 knob ticks on row 1), no flick/gesture layers. Stock firmware still shows all 8 layers.
+- Custom firmware v20: 1 flat layer (`2×8` matrix: 8 buttons on row 0, 4 knob ticks on row 1), no separate flick/gesture layers, simultaneous Combos removed. 4-way ball gestures live directly inside Hold-Chords with configurable movement-rate-to-repeat-rate curves. Stock firmware still shows all 8 layers.
+- Realistic CAD-derived Ploopy A+ SVG diagram with sculpted buttons, glossy trackball, live LED glow accents, fluted knobs, and an integrated twin-knob rotation dock.
+- Context-aware **Auto-advance** (toggleable, saved in `localStorage`) moves automatically across main buttons (visual sweep order), knob ticks (`L↑ → L↓ → R↑ → R↓`), Tap Dance slots (`Tap → Hold → Double tap → Tap+Hold`), and Hold-Chord button/knob sequences.
 - Modifier combos, any QMK keycode by name or hex, 16 macros, button tester, VIA-compatible backup files, resets.
 - Flash tab: installs the custom firmware below (or Ploopy's original) from the browser, with a keymap backup first.
 
+## Tune motion on v17+
+
+Open **Motion** and select **Fingertip** or **PIP joint**. Both slots start at Linear with stability off and unchanged scroll speed. The A+ retains both profiles and one active grip. Switching the editor only selects a draft. Save & activate writes the selected slot and makes it active. Reopening the app reads the device again.
+
+1. **Stability** — Keep your usual contact for five seconds. The firmware measures travel and maximum displacement before cursor filtering. Keep the same DPI and host acceleration throughout calibration. Leave Sniper and drag scroll off for pointer tests.
+2. **Precision** — Pick your grip, click Start and hit 8 or 30 targets. Switching grips keeps Precision open and ends any current trial. A uses the saved active settings for either grip. **Try Steady PIP · 60s** starts a PIP trial directly from the test. If you already tuned PIP, **Try PIP draft · 60s** uses your draft. The first click starts timing. A slip counts a target entered and left before a hit. Overshoot measures how far you moved back from your closest approach after reaching the final 40% of the trip. Repeat with the same target count and window size.
+3. **Speed** — Roll carefully, then quickly, for three seconds each. The suggested curve uses your measured peak speeds in counts per second. A change in sensor DPI can shift these transitions.
+4. **Scrolling** — Use ball drag and a wheel-mapped knob separately. Stop inside the band for one second. The app measures page scroll events including host processing. Knob mappings for keys and media commands keep their existing behavior.
+5. **Compare** — Load the suggestion into your draft or edit it manually. **A** restores the saved active grip, **B** tries the draft on the whole computer for up to 60 seconds. Repeat the aim test and compare slips, overshoot, time and accuracy. Esc or leaving Motion requests cancellation. Firmware expires the trial even if the app disconnects. Save only if the change helps. Leaving Motion clears the local drafts and scores.
+
+Steady PIP uses 0.55× / 1× / 1.65× gain and stronger stabilization. Productivity uses 0.8× / 1× / 2.2×. FPS uses a flat 0.85× and Linear passes movement through at 1×. Presets also populate scroll controls. For an untouched Linear draft, rest or speed measurements suggest a grip-specific starting curve. Explicitly choosing Linear or FPS keeps the suggestion flat. Host acceleration can still affect the final cursor.
+
+Advanced tuning controls the transition speeds, stability radius, speed window, ball and knob scaling and acceleration, adaptive axis lock and ball reversal guard. At zero adaptive lock, drag scroll uses the existing Straighten setting. A positive lock replaces Straighten with a short directional history that releases for deliberate diagonal motion. The v17 Straighten fix also discards the current rejected sample. The existing drag divisors, knob notch size and macOS pacing remain global.
+
+Only aggregate sensor counts are queried during rest and speed tests. Aim and scroll use local page events. The custom demo simulates sensor samples and firmware changes. It cannot alter the system pointer.
+
+## Record a macro
+
+1. Open **Macros**, pick one of the 16 slots and give it a name.
+2. Under **Record delays**, choose **Every keypress** for editable millisecond gaps, **Pauses ≥ 250 ms** for longer gaps only (the default, rounded to 50 ms and capped at 10 seconds), or **No delays**. Click **Record** and type, press shortcuts or click the mouse capture area.
+3. Press **Esc** or click **Stop recording** to append the take. **Discard** leaves the draft alone. Switching windows stops capture. The recorder only sees input in its own window. Avoid recording secrets.
+4. Drag steps, re-record a shortcut or choose **More → Build shortcut** for keys intercepted by the OS. **Clear steps** keeps the name and assignments. **Undo** and **Redo** change only the current draft. Use ⌘Z and ⇧⌘Z or Ctrl+Z and Ctrl+Y. **VIA text** opens the original syntax.
+5. Select a button or knob on the trackball diagram in **Macros**. Check the current mapping, then click **Save & assign** (or **Assign** for a saved macro). This replaces that control's mapping immediately and leaves other drafts alone. **Save macros to A+** saves all drafts without changing assignments.
+
+The **Keys** picker clears selected modifiers, right-side selection and hold mode after a successful modified key assignment. The next key starts plain.
+
+The A+ stores VIA actions. Text uses QMK's US ASCII mapping. The device replays clicks at the current pointer position. Names stay in the app or browser by firmware type and travel with exported JSON backups. Save before reloading, reconnecting, switching demos or exporting. Demo saves last only for that demo session.
+
 ## Custom firmware (`firmware/`)
 Ploopy's A+ firmware plus a trimmed set of [plodah's Via menus](https://github.com/plodah/ploopy_viamenus) (DPI presets, Sniper A, drag scroll options + straighten, sensor rotation):
-- 1 flat layer with 24 mouse-first **Hold-Chords** (hold a host button and press other buttons, turn either knob, or drag-scroll the ball), 16 simultaneous physical-button **Combos**, and 16 **Tap Dances** with independent timing. Assign a tap dance to any button, combo, or Hold-Chord.
-- Hold-Chords configure each host button as **Smart** (move-unblocks drag while staying armed for mid-drag chords), **Live** (instant pass-through), or **Deferred** (tap-on-release with optional Drag Scroll ball action).
+- 1 flat layer with 128 mouse-first **Nested Hold-Chords** (zero-lag instant default `hc_hold_term = 0`, optional `0–500 ms` rollover delay; multi-level sub-host nesting like `Hold BL → Hold TL + TR`, dual-role sub-host fallback taps, knob turns including push-and-turn with settle/deadband wobble rejection, 4-way screen-space ball gestures `↑/↓/←/→` with configurable distance, Repeat/Once-per-hold mode, and movement-rate-to-repeat-rate curve, and Deferred ball drag scroll) and 16 **Tap Dances** with independent timing. Assign a tap dance to any button or Hold-Chord.
+- **Right click (v19)** Hold a direct MB2 binding in either hand. Release without moving to right-click. Moving the ball first starts a right-drag on the first movement. A button or knob chord used before movement cancels the click for that hold.
+- **Workstation drags** Direct MB3–5 still pass through immediately. All four buttons stay down during a drag until released. The first movement resolves a pending single Tap Dance press if its hold (or fallback tap) is MB2–5. Stationary double taps still work. Ball gestures and Hold-Chord drag scroll are suspended during these drags. Saved mappings remain intact. Button and knob chords can still fire with the mouse button held.
+- For other bindings, Hold-Chords configure each host button as **Smart** (move-unblocks drag while staying armed for mid-drag chords), **Live** (instant pass-through), or **Deferred** (tap-on-release with optional Drag Scroll or 4-way ball gestures).
 - Tap dances support plain/mod keys, wheel notches, Ploopy actions (`DPI Config`, `Sniper A`, `Hand`, `LED`, `Scroll mode`), VIA macros, Special commands, one-shot modifiers, `TD(0)` Drag scroll, and OS-aware keys. Transparent, layer, LT/MT, and nested configurable dances are unavailable.
-- Removed in v11 to eliminate duplicate systems: layers 1–7 and layer switch keys, all ball flicks/gestures (Row 1 flicks, Row 3 primary gestures, `AP_FLICK`, gesture tester), QMK Tap-Hold (`LT`/`MT`) settings, hardcoded QMK combos, Pointer Acceleration, Sniper B, duplicate DPI dropdown mode, rotation keycodes, Experience dummy menus, and lock/layer/permanent drag-scroll triggers.
-- 8 LED colours (Base, confirm blink, right/left hand, drag scroll, Sniper, combo/Hold-Chord flash, sensor recovery alert) with 5 action-lighting flags.
+- Removed in v11–v14 to eliminate duplicate systems: simultaneous Combos (v14), layers 1–7 and layer switch keys, standalone `AP_FLICK` / Row 1 flicks / Row 3 primary gestures / gesture tester (superseded in v15 by 4-way Hold-Chord ball gestures), QMK Tap-Hold (`LT`/`MT`) settings, hardcoded QMK combos, Pointer Acceleration, Sniper B, duplicate DPI dropdown mode, rotation keycodes, Experience dummy menus, and lock/layer/permanent drag-scroll triggers.
+- 8 LED colours (Base, confirm blink, right/left hand, drag scroll, Sniper, Hold-Chord flash, sensor recovery alert) with 5 action-lighting flags.
 - Scroll overhaul (v10+): 4 ms knob polling (~250 Hz), tight `1°` rest deadband with instant reversal reset and 200 ms idle clear, burst-free discrete notches (max 1 notch per USB report), `macOS scroll pace` (Settings → A+ → Knobs, default 45 ms), and `AP_SCROLL_MODE` (Scroll mode) to toggle Smooth vs Discrete on Windows/Linux.
 - Drag scroll (`TD(0)`) toggles on tap and scrolls momentarily on hold, with configurable idle timeout and end-on-keypress.
 - OS-aware keys: Next/Prev app (`Cmd+Tab` / `Alt+Tab` with configurable release delay), desktops, zoom, tabs, editing, word/line selection.
@@ -36,5 +68,9 @@ Ploopy's A+ firmware plus a trimmed set of [plodah's Via menus](https://github.c
 - `aplus-viam.json` also works in usevia.app (Design tab, load the file).
 
 Build: `firmware/build.sh <ploopyco/qmk_firmware checkout, branch ploopyco/a+, commit ed6bc423>` (needs the QMK CLI). `python3 firmware/make_json.py` rebuilds `firmware/aplus-viam.json` (self-contained). `ploopy-stock.uf2` is Ploopy's release firmware. GPL-2.0-or-later, as QMK and plodah's code.
+
+The two motion profiles use 32 bytes at user offset 1022 (446 before v20). v20 grew Hold-Chords from 32 to 128 slots, moves the profiles once on first boot and leaves 2,967 bytes for macros (was 3,543). VIA 162 selects the active slot, 163 addresses a slot and field, 164 reads status or cancels, tries or commits a profile, and 165 collects temporary calibration data. Only 162 and 163 enter backups. Run `./firmware/test_motion.sh` with the sibling QMK tree and pinned Plodah module to replay motion and scroll tests on the host.
+
+For the optional aim UI regression, run `node test-aim.cjs` with Playwright and Google Chrome installed. It uses the custom demo with local files and no device access.
 
 Files: `index.html` (page), `via.js` (keycodes, macros, protocol), `test.mjs` (`node test.mjs`), `aplus.json` (Ploopy's VIA definition).

@@ -2,13 +2,14 @@
 #pragma once
 #include "common.h"
 
-// plodah's settings block lives at offset 0 (24 B); A+ block at APLUS_EE_OFFSET (19 B); dynamic block at APLUS_DYN_OFFSET (398 B).
-// 480 B datablock + QMK core (~40 B) ends near 0x208; Via's keymap/macros follow it in the 4 KB RP2040 EEPROM.
-#define EECONFIG_USER_DATA_SIZE 480
+// plodah's settings block lives at offset 0 (24 B); A+ block at APLUS_EE_OFFSET (28 B, v16 adds ball repeat rate curve); dynamic block at APLUS_DYN_OFFSET (958 B).
+// v20 grew the hold-chords from 32 to 128 slots and moved the 32 B motion profiles from 446 to 1022 (dyn_grow). Other v14+ offsets are unchanged.
+// 1056 B datablock + QMK core (~40 B) ends near 0x448; Via's keymap/macros follow it in the 4 KB RP2040 EEPROM.
+#define EECONFIG_USER_DATA_SIZE 1056
 #define APLUS_EE_OFFSET 32
-#define APLUS_DYN_OFFSET 64 // tap dances, combos, colours, hold-chords
-// Bump on any EEPROM layout change: QMK then reads zeros, the A+ magic fails and defaults load.
-#define EECONFIG_USER_DATA_VERSION 0xA7000008
+#define APLUS_DYN_OFFSET 64 // tap dances, colours, 128 nested hold-chords incl. 4-way ball gestures (v15)
+// Bump on any EEPROM layout change that ap_upgrade() does not migrate: QMK then reads zeros, the A+ magic fails and defaults load.
+#define EECONFIG_USER_DATA_VERSION 0xA7000009
 
 #define TAPPING_TERM_PER_KEY // per-slot timing for TD(1..16)
 

@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flash  # noqa: E402
 
 KEYMAP_SIZE = 1 * flash.CUSTOM_ROWS * flash.COLS * 2  # custom firmware v11+: 1 layer x 2 rows = 32 bytes
-MACRO_SIZE = 3543
+MACRO_SIZE = 2967
 
 
 class FakeAPlus:
@@ -244,6 +244,46 @@ class RestoreTests(FlashCase):
         self.assertEqual(list(v10.keymap[0:16]), row0)
         self.assertEqual(list(v10.keymap[16:32]), [0] * 16)
         self.assertEqual(list(v10.keymap[32:48]), row_knobs)
+
+    def test_v12_detection_and_layout(self) -> None:
+        v12 = FakeAPlus(custom=True, version=12)
+        self.enterContext(mock.patch.object(flash, "hid", v12.hid_module()))
+        d = self.open()
+        self.assertEqual(d.detect_rows(), (True, 2))
+        self.assertEqual(d.check([0x08, 0, 130])[3], 12)
+        self.assertEqual(d.check([0x11])[1], 1)
+
+    def test_v13_detection_and_layout(self) -> None:
+        v13 = FakeAPlus(custom=True, version=13)
+        self.enterContext(mock.patch.object(flash, "hid", v13.hid_module()))
+        d = self.open()
+        self.assertEqual(d.detect_rows(), (True, 2))
+        self.assertEqual(d.check([0x08, 0, 130])[3], 13)
+        self.assertEqual(d.check([0x11])[1], 1)
+
+    def test_v14_detection_and_layout(self) -> None:
+        v14 = FakeAPlus(custom=True, version=14)
+        self.enterContext(mock.patch.object(flash, "hid", v14.hid_module()))
+        d = self.open()
+        self.assertEqual(d.detect_rows(), (True, 2))
+        self.assertEqual(d.check([0x08, 0, 130])[3], 14)
+        self.assertEqual(d.check([0x11])[1], 1)
+
+    def test_v15_detection_and_layout(self) -> None:
+        v15 = FakeAPlus(custom=True, version=15)
+        self.enterContext(mock.patch.object(flash, "hid", v15.hid_module()))
+        d = self.open()
+        self.assertEqual(d.detect_rows(), (True, 2))
+        self.assertEqual(d.check([0x08, 0, 130])[3], 15)
+        self.assertEqual(d.check([0x11])[1], 1)
+
+    def test_v16_detection_and_layout(self) -> None:
+        v16 = FakeAPlus(custom=True, version=16)
+        self.enterContext(mock.patch.object(flash, "hid", v16.hid_module()))
+        d = self.open()
+        self.assertEqual(d.detect_rows(), (True, 2))
+        self.assertEqual(d.check([0x08, 0, 130])[3], 16)
+        self.assertEqual(d.check([0x11])[1], 1)
 
     def test_restore_reports_what_is_missing(self) -> None:
         self.assertEqual(flash.main(["--restore", str(self.tmp / "nope.json")]), 1)

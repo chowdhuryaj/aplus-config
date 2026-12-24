@@ -5,9 +5,9 @@
   void ap_orient_report(report_mouse_t *r);
   void ap_motion_task(report_mouse_t *r);
   report_mouse_t pointing_device_task_user(report_mouse_t mouse_report) {
-        // First, so the cursor, flicks and better_dragscroll all see the rotated ball.
+        // First, so the gestures and cursor see the rotated ball.
         ap_orient_report(&mouse_report);
-        ap_motion_task(&mouse_report); // flick capture eats the ball while a flick is held or armed
+        ap_motion_task(&mouse_report); // raw Hold-Chords first, then cursor-only shaping
         mouse_report = pointing_device_task_better_dragscroll(mouse_report);
         // A+ last: drag scroll assigns h/v, the knobs and wheel keys add to them.
         return pointing_device_task_aplus(mouse_report);

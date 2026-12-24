@@ -1,5 +1,6 @@
-/* Ploopy A+ v11: 1 flat layer, Hold-Chords, 16 simultaneous Combos, 16 Tap Dances, TD(0) drag scroll,
- * cross-platform knob scrolling, left-hand mirror, and 8 LED colours.
+/* Ploopy A+ v20: 1 flat layer, 128 Nested Hold-Chords (incl. push-and-turn knobs, 4-way ball gestures with movement-rate repeat curve, and Deferred drag),
+ * 16 Tap Dances, TD(0) drag scroll, cross-platform knob scrolling, left-hand mirror, and 8 LED colours.
+ * Simultaneous combos removed in v14.
  * Copyright 2023 Colin Lam (Ploopy Corporation), 2025 Plodah, 2026 AJ.
  * GPL-2.0-or-later.
  *
@@ -66,7 +67,7 @@ const keypos_t PROGMEM hand_swap_config[MATRIX_ROWS][MATRIX_COLS] = {
     {{2, 1}, {3, 1}, {0, 1}, {1, 1}, {4, 1}, {5, 1}, {6, 1}, {7, 1}},
 };
 
-// QMK requires COMBO_ENABLE for keyrecord_t.keycode (used by custom Combos/Hold-Chords/TD dispatch
+// QMK requires COMBO_ENABLE for keyrecord_t.keycode (used by Hold-Chords/TD dispatch
 // and action_tapping.c). Hardcoded QMK combos are disabled by combo_count() -> 0 in aplus_dynamic.c.
 static const uint16_t PROGMEM _no_combo[] = {COMBO_END};
 combo_t key_combos[] = {COMBO(_no_combo, KC_NO)};
@@ -102,6 +103,8 @@ static void blink(uint8_t times) {
 }
 
 #include "aplus_dynamic.h"
+#include "aplus_motion.h"
+_Static_assert(APLUS_DYN_OFFSET + sizeof(ap_dyn_t) <= AP_MOTION_OFFSET, "profile overlap");
 
 static void set_seg(rgblight_segment_t *seg, uint8_t i) {
     seg[0].hue = dyn.colour[i][0];
@@ -139,8 +142,14 @@ typedef struct PACKED {
     uint8_t  orientation;     // 0-7: device turned clockwise by 45° steps (4 = upside down)
     uint8_t  ds_timeout;      // toggled drag scroll ends after this many idle seconds, 0 = never
     bool     combo_mirror;    // combos and hold-chords follow left-hand mirroring
+    uint16_t ball_thresh;     // rev 2: Hold-Chord ball gesture distance threshold (counts, 10..1000)
+    uint8_t  ball_rate_min;   // rev 3: slow repeat rate (0 = fixed-distance, 1..60 repeats/s)
+    uint8_t  ball_rate_max;   // rev 3: fast / max repeat rate (0 = unlimited when min=0, 1..100 repeats/s)
+    uint16_t ball_speed_low;  // rev 3: slow ball movement rate (50..4000 counts/s)
+    uint16_t ball_speed_high; // rev 3: fast ball movement rate (200..8000 counts/s)
+    uint8_t  ball_rate_curve; // rev 3: curve exponent in tenths (5..30 = 0.5..3.0, default 10)
 } aplus_config_t;
-_Static_assert(sizeof(aplus_config_t) == 19, "append new fields and bump APLUS_CFG_REV");
+_Static_assert(sizeof(aplus_config_t) == 28, "append new fields and bump APLUS_CFG_REV");
 _Static_assert(sizeof(via_ploopystuff_config) <= APLUS_EE_OFFSET, "plodah block overlaps A+ block");
 _Static_assert(APLUS_EE_OFFSET + sizeof(aplus_config_t) <= APLUS_DYN_OFFSET, "A+ block overlaps dynamic block");
 
@@ -163,10 +172,16 @@ enum {
     id_ap_ds_timeout,    // 133
     id_ap_mac_pace = 139,
     id_ap_led_flags = 144,
-    id_ap_combo_mirror,  // 145 (151-154: hold-chords in aplus_dynamic.c)
+    id_ap_combo_mirror,  // 145 (151-155: hold-chords in aplus_dynamic.c)
+    id_ap_hc_ball_thresh = 156,
+    id_ap_hc_ball_rate_min,
+    id_ap_hc_ball_rate_max,
+    id_ap_hc_ball_speed_low,
+    id_ap_hc_ball_speed_high,
+    id_ap_hc_ball_rate_curve,
 };
-#define APLUS_FW_VERSION 11
-#define APLUS_CFG_REV 1
+#define APLUS_FW_VERSION 20
+#define APLUS_CFG_REV 4
 
 static uint32_t ap_activity; // last ball motion or key event
 static uint32_t ap_motion_t; // last ball motion
@@ -180,6 +195,15 @@ static void ap_apply_led(void);
 
 static void ap_upgrade(void) {
     if (ap.cfg_rev > APLUS_CFG_REV) ap.cfg_rev = 0;
+    if (ap.cfg_rev < 2) ap.ball_thresh = 40;
+    if (ap.cfg_rev < 3) {
+        ap.ball_rate_min   = 0;
+        ap.ball_rate_max   = 0;
+        ap.ball_speed_low  = 200;
+        ap.ball_speed_high = 2000;
+        ap.ball_rate_curve = 10;
+    }
+    if (ap.cfg_rev < 4) dyn_grow();
     ap.cfg_rev = APLUS_CFG_REV;
 }
 
@@ -191,12 +215,17 @@ void eeconfig_init_aplus(void) {
         .lowres_tick = 240, .key_tick = 240, .mac_scroll_pace = 45,
         .invert_l = false, .invert_r = false,
         .drag_lines = false, .orientation = 0, .ds_timeout = 30, .combo_mirror = true,
+        .ball_thresh = 40,
+        .ball_rate_min = 0, .ball_rate_max = 0,
+        .ball_speed_low = 200, .ball_speed_high = 2000,
+        .ball_rate_curve = 10,
     };
     // Quarter units, scaled per OS in drag scroll: 32 = 8 ball counts per notch.
     ploopyvia_config.dragscroll_divisor_h = 32;
     ploopyvia_config.dragscroll_divisor_v = 32;
     ap_save();
     dyn_defaults();
+    motion_init(true);
     swap_hands_off();
     if (aplus_ready) { // first boot runs this before rgblight_layers is set
         ap_apply_led();
@@ -247,10 +276,10 @@ static void hand_anim_start(bool to_left) {
     hand_t       = timer_read32();
 }
 
-bool ap_combo_mirror(void) { return ap.combo_mirror; }
+bool ap_hc_mirror(void) { return ap.combo_mirror; }
 
 void aplus_via_set(uint8_t id, uint8_t *d) {
-    if (dyn_via_set(id, d)) return;
+    if (motion_via(id, d, true) || dyn_via_set(id, d)) return;
     switch (id) {
         case id_ap_left_handed: {
             bool was = ap.left_handed;
@@ -273,13 +302,19 @@ void aplus_via_set(uint8_t id, uint8_t *d) {
         case id_ap_led_flags: ap.led_flags = d[0] & LEDF_ALL; break;
         case id_ap_combo_mirror: ap.combo_mirror = d[0] != 0; break;
         case id_ap_mac_pace: ap.mac_scroll_pace = MIN(d[0], 120); break;
+        case id_ap_hc_ball_thresh: ap.ball_thresh = MIN(MAX(u16(d), 10), 1000); break;
+        case id_ap_hc_ball_rate_min: ap.ball_rate_min = MIN(d[0], 60); break;
+        case id_ap_hc_ball_rate_max: ap.ball_rate_max = MIN(d[0], 100); break;
+        case id_ap_hc_ball_speed_low: ap.ball_speed_low = MIN(MAX(u16(d), 50), 4000); break;
+        case id_ap_hc_ball_speed_high: ap.ball_speed_high = MIN(MAX(u16(d), 200), 8000); break;
+        case id_ap_hc_ball_rate_curve: ap.ball_rate_curve = MIN(MAX(d[0], 5), 30); break;
         default: return;
     }
     ap_save();
 }
 
 void aplus_via_get(uint8_t id, uint8_t *d) {
-    if (dyn_via_get(id, d)) return;
+    if (motion_via(id, d, false) || dyn_via_get(id, d)) return;
     switch (id) {
         case id_ap_left_handed: d[0] = ap.left_handed; break;
         case id_ap_led_brightness: d[0] = ap.led_brightness; break;
@@ -296,6 +331,12 @@ void aplus_via_get(uint8_t id, uint8_t *d) {
         case id_ap_led_flags: d[0] = ap.led_flags; break;
         case id_ap_combo_mirror: d[0] = ap.combo_mirror; break;
         case id_ap_mac_pace: d[0] = ap.mac_scroll_pace; break;
+        case id_ap_hc_ball_thresh: put16(d, ap.ball_thresh); break;
+        case id_ap_hc_ball_rate_min: d[0] = ap.ball_rate_min; break;
+        case id_ap_hc_ball_rate_max: d[0] = ap.ball_rate_max; break;
+        case id_ap_hc_ball_speed_low: put16(d, ap.ball_speed_low); break;
+        case id_ap_hc_ball_speed_high: put16(d, ap.ball_speed_high); break;
+        case id_ap_hc_ball_rate_curve: d[0] = ap.ball_rate_curve; break;
         case id_ap_version: d[0] = APLUS_FW_VERSION; break;
         case 0: d[0] = VIA_FIRMWARE_VERSION; break;
     }
@@ -320,6 +361,14 @@ static uint16_t virtual_keycode(uint8_t row, uint8_t col) {
 /* ---------- Motion & Deferred Hold-Chord drag ---------- */
 
 static bool hc_drag_was_toggled;
+void ap_hc_ball_rate_cfg(ap_ball_rate_t *out) {
+    out->thresh     = ap.ball_thresh;
+    out->speed_low  = ap.ball_speed_low;
+    out->speed_high = ap.ball_speed_high;
+    out->rate_min   = ap.ball_rate_min;
+    out->rate_max   = ap.ball_rate_max;
+    out->curve      = ap.ball_rate_curve;
+}
 void ap_hc_drag_set(bool on) {
     if (on) {
         hc_drag_was_toggled = ds_state.toggled;
@@ -361,7 +410,8 @@ void ap_motion_task(report_mouse_t *r) {
         ap_activity = ap_motion_t = timer_read32();
         ap_moved = true;
     }
-    ap_hc_motion_task(r);
+    if (ap_hc_motion_task(r) || ds_state.enabled_bypress || ds_state.sniper_a_enabled) motion_reset_cursor();
+    else motion_cursor(r);
 }
 
 /* ---------- Keys ---------- */
@@ -528,15 +578,20 @@ bool process_record_aplus(uint16_t keycode, keyrecord_t *record) {
 #define WHEEL_REST_DEADBAND 16   // ~1.0° from rest before scrolling starts (kills ±2-3 Hall jitter)
 #define WHEEL_REV_DEADBAND  6    // ~0.375° bounce filter on immediate direction reversal
 #define WHEEL_IDLE_RESET_MS 200  // clear partial accumulators & re-anchor rest after 200 ms quiet
-#define WHEEL_MAX_DELTA     1440 // 90° in 4 ms is physically impossible -> I2C glitch guard
+#define WHEEL_MAX_DELTA       1440 // 90° in 4 ms is physically impossible -> I2C glitch guard
+#define WHEEL_PRESS_SETTLE_MS 25   // ignore knob-click snap wobble on press/release
+#define WHEEL_PRESS_DEADBAND  64   // ~4.0° breakout from rest while knob's own button is held
 
 typedef struct {
     uint8_t  addr;
     uint16_t position, rest_pos;
     bool     resting;
+    bool     btn_down;
+    uint16_t settle_ms;
     uint32_t idle;
     uint32_t last_tick_t;
     int32_t  tick_acc;   // discrete notch / key tick accumulator
+    int32_t  fraction;   // v17 wheel scaling carry
     int32_t  smooth_acc; // hi-res smooth accumulator
     int16_t  rev_acc;    // micro-bounce accumulator on direction reversal
     uint16_t last_kc;
@@ -550,7 +605,7 @@ static uint32_t last_read = 0;
 static void ap_toggle_scroll_mode(void) {
     uint8_t v = ap.hires == 2 ? 0 : 2;
     aplus_via_set(id_ap_hires, &v);
-    for (uint8_t i = 0; i < 2; i++) wheels[i].tick_acc = wheels[i].smooth_acc = wheels[i].rev_acc = 0;
+    for (uint8_t i = 0; i < 2; i++) wheels[i].fraction = wheels[i].tick_acc = wheels[i].smooth_acc = wheels[i].rev_acc = 0;
     blink(v == 2 ? 1 : 2);
 }
 
@@ -575,7 +630,7 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
     if (abs(delta) > WHEEL_MAX_DELTA) {
         wh->rest_pos = raw;
         wh->resting  = true;
-        wh->tick_acc = wh->smooth_acc = wh->rev_acc = 0;
+        wh->fraction = wh->tick_acc = wh->smooth_acc = wh->rev_acc = 0;
         wh->last_dir = 0;
         return;
     }
@@ -599,24 +654,49 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
     if (wh->idle >= WHEEL_IDLE_RESET_MS && wh->idle < WHEEL_IDLE_RESET_MS * 2) {
         wh->rest_pos = raw;
         wh->resting  = true;
-        wh->tick_acc = wh->smooth_acc = wh->rev_acc = 0;
+        wh->fraction = wh->tick_acc = wh->smooth_acc = wh->rev_acc = 0;
         wh->last_dir = 0;
         wh->idle     = WHEEL_IDLE_RESET_MS * 2;
     }
-    // As stock: no scrolling while this knob's own button is pressed.
-    if (matrix_is_on(0, 6 + w)) {
-        wh->tick_acc = wh->smooth_acc = wh->rev_acc = 0;
-        wh->rest_pos = raw;
-        wh->resting  = true;
-        wh->last_dir = 0;
+    // Allow knob turns while its own button is pressed only when a same-knob Hold-Chord is mapped.
+    bool btn_now = matrix_is_on(0, 6 + w);
+    if (btn_now != wh->btn_down) {
+        wh->btn_down  = btn_now;
+        wh->settle_ms = WHEEL_PRESS_SETTLE_MS;
+        wh->tick_acc  = wh->smooth_acc = wh->rev_acc = 0;
+        wh->rest_pos  = raw;
+        wh->resting   = true;
+        wh->last_dir  = 0;
+        wh->idle      = 0;
         return;
+    }
+    if (wh->settle_ms) {
+        wh->settle_ms = elapsed >= wh->settle_ms ? 0 : wh->settle_ms - (uint16_t)elapsed;
+        wh->rest_pos  = raw;
+        wh->resting   = true;
+        wh->tick_acc  = wh->smooth_acc = wh->rev_acc = 0;
+        wh->last_dir  = 0;
+        return;
+    }
+    if (btn_now) {
+        uint8_t kbase  = (is_swap_hands_on() && ap_hc_mirror()) ? ((w ^ 1) * 2) : (w * 2);
+        bool    has_hc = ap_hc_knob_lookup(kbase, NULL) != KC_NO ||
+                         ap_hc_knob_lookup(kbase + 1, NULL) != KC_NO;
+        if (!has_hc) {
+            wh->fraction = wh->tick_acc = wh->smooth_acc = wh->rev_acc = 0;
+            wh->rest_pos = raw;
+            wh->resting  = true;
+            wh->last_dir = 0;
+            return;
+        }
     }
     if (delta == 0) return;
 
     if (wh->resting) {
         int16_t rest_off = calculate_wheel_delta(raw, wh->rest_pos);
         if (inv) rest_off = -rest_off;
-        if (abs(rest_off) < WHEEL_REST_DEADBAND) return;
+        int16_t deadband = btn_now ? WHEEL_PRESS_DEADBAND : WHEEL_REST_DEADBAND;
+        if (abs(rest_off) < deadband) return;
         wh->resting  = false;
         wh->rest_pos = raw;
         wh->idle     = 0;
@@ -634,21 +714,24 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
 
     // Positive delta = "down" key (col 1 / 3), negative = "up" key (col 0 / 2).
     uint8_t  col     = w * 2 + (delta > 0);
-    uint8_t  hc_kcol = (is_swap_hands_on() && ap_combo_mirror()) ? (col ^ 2) : col;
+    uint8_t  hc_kcol = (is_swap_hands_on() && ap_hc_mirror()) ? (col ^ 2) : col;
     uint8_t  hc_host = AP_HC_UNUSED;
     uint16_t hc_kc   = ap_hc_knob_lookup(hc_kcol, &hc_host);
     bool     from_hc = hc_kc != KC_NO;
+    if (btn_now && !from_hc) return;
     uint16_t kc      = from_hc ? hc_kc : virtual_keycode(1, col);
     if (kc == KC_NO) return;
     // Reset accumulators when effective binding, host, or direction changes.
     if (kc != wh->last_kc || hc_host != wh->last_host || dir != wh->last_dir) {
-        wh->tick_acc = wh->smooth_acc = 0;
+        wh->fraction = wh->tick_acc = wh->smooth_acc = 0;
         wh->last_kc   = kc;
         wh->last_host = hc_host;
         wh->last_dir  = dir;
     }
 
     if (is_wheel_kc(kc)) {
+        delta = motion_knob(delta, elapsed, &wh->fraction);
+        if (!delta) return;
         bool smooth = ap.hires == 1 || (ap.hires == 0 && host_hires());
         if (smooth) {
             bool vertical = kc == MS_WHLU || kc == MS_WHLD;
@@ -695,8 +778,20 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
 }
 
 // Drag scroll output in whole notches (Windows/Linux; elsewhere one unit already is a line).
+static int32_t acc_v, acc_h;
+void ap_clear_drag_lines(uint8_t axes) {
+    if (axes & AP_CANCEL_X) acc_h = 0;
+    if (axes & AP_CANCEL_Y) acc_v = 0;
+}
+void ap_motion_changed(void) {
+    better_dragscroll_resetacc();
+    for (uint8_t i = 0; i < 2; ++i) {
+        wheel_t *w = &wheels[i];
+        w->fraction = w->smooth_acc = 0;
+        if (is_wheel_kc(w->last_kc)) w->tick_acc = w->rev_acc = 0;
+    }
+}
 static void drag_to_lines(report_mouse_t *r) {
-    static int32_t  acc_v, acc_h;
     static uint32_t last_move;
     if (!ap.drag_lines || !host_hires()) { acc_v = acc_h = 0; return; }
     // A pause of 200 ms ends the drag: drop the remainder so the next drag starts from zero.
@@ -742,7 +837,7 @@ static bool     combo_flash_on;
 static uint32_t alert_t;
 static bool     alert_on;
 
-void ap_led_combo_flash(void) {
+void ap_led_hc_flash(void) {
     if (!aplus_ready || !(ap.led_flags & LEDF_COMBO)) return;
     combo_flash_t  = timer_read32();
     combo_flash_on = true;
@@ -809,6 +904,7 @@ static void sensor_health_task(void) {
 }
 
 void ap_housekeeping(void) {
+    motion_tick();
     usb_wake_task();
     sensor_health_task();
     if (!aplus_ready) return;
@@ -865,8 +961,15 @@ void keyboard_post_init_aplus(void) {
     ap.orientation    &= 7;
     ap.led_flags      &= LEDF_ALL;
     ap.mac_scroll_pace = MIN(ap.mac_scroll_pace, 120);
+    ap.ball_thresh     = MIN(MAX(ap.ball_thresh, 10), 1000);
+    ap.ball_rate_min   = MIN(ap.ball_rate_min, 60);
+    ap.ball_rate_max   = MIN(ap.ball_rate_max, 100);
+    ap.ball_speed_low  = MIN(MAX(ap.ball_speed_low, 50), 4000);
+    ap.ball_speed_high = MIN(MAX(ap.ball_speed_high, 200), 8000);
+    ap.ball_rate_curve = MIN(MAX(ap.ball_rate_curve, 5), 30);
     if (ap.left_handed) swap_hands_on();
     dyn_init();
+    motion_init(false);
 
     rgblight_layers = my_rgb_layers;
     rgblight_enable_noeeprom();

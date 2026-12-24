@@ -20,6 +20,8 @@
 #if defined(BETTER_DRAGSCROLL)
     #include QMK_KEYBOARD_H
     #include "better_dragscroll.h"
+    #include "aplus_motion.h"
+    void ap_clear_drag_lines(uint8_t axes);
     #include "ploopy_via.h"
     #if defined(COMMUNITY_MODULE_DRAGSCROLL_STRAIGHTEN_ENABLE)
       #include "dragscroll_straighten.h"
@@ -36,6 +38,8 @@
     }
 
     void better_dragscroll_resetacc(void) {
+        motion_reset_drag();
+        ap_clear_drag_lines(AP_CANCEL_X | AP_CANCEL_Y);
         accumulated_h = 0;
         accumulated_v = 0;
         accumulated_q_h = accumulated_q_v = 0;
@@ -97,15 +101,22 @@
         #endif
 
         if (ds_state.enabled_bypress) {
-            accumulated_v += mouse_report.y;
-            accumulated_h += mouse_report.x;
+            uint8_t canceled = 0;
             #if defined(COMMUNITY_MODULE_DRAGSCROLL_STRAIGHTEN_ENABLE)
-                if (ploopyvia_config.dragscroll_straighten_sensitivity) {
+                if (!motion_adaptive_axis() && ploopyvia_config.dragscroll_straighten_sensitivity) {
                     mouse_report = pointing_device_task_dragscroll_straighten(mouse_report);
-                    if (drgstraight_cancel_x) { accumulated_h = 0; accumulated_q_h = 0; }
-                    if (drgstraight_cancel_y) { accumulated_v = 0; accumulated_q_v = 0; }
+                    if (drgstraight_cancel_x) canceled |= AP_CANCEL_X;
+                    if (drgstraight_cancel_y) canceled |= AP_CANCEL_Y;
                 }
             #endif
+            // Plodah returns the raw sample plus cancel flags. Drop both
+            // this sample and residuals at each stage of line conversion.
+            if (canceled & AP_CANCEL_X) mouse_report.x = 0;
+            if (canceled & AP_CANCEL_Y) mouse_report.y = 0;
+            canceled |= motion_drag(&mouse_report);
+            if (canceled & AP_CANCEL_X) accumulated_h = accumulated_q_h = 0;
+            if (canceled & AP_CANCEL_Y) accumulated_v = accumulated_q_v = 0;
+            if (canceled) ap_clear_drag_lines(canceled);
 
             #if defined(VIA_ENABLE) && defined(PLOOPY_VIAMENUS)
                 int32_t scale = 4 * (int32_t)ap_scroll_notch();
@@ -126,6 +137,8 @@
                     accumulated_q_v %= ploopyvia_config.dragscroll_divisor_v;
                 }
             #else
+                accumulated_v += mouse_report.y;
+                accumulated_h += mouse_report.x;
                 mouse_report.h = accumulated_h / BETTER_DRAGSCROLL_DIVISOR_H;
                 if (ploopyvia_config.dragscroll_invert_h) mouse_report.h = -mouse_report.h;
                 accumulated_h %= BETTER_DRAGSCROLL_DIVISOR_H;

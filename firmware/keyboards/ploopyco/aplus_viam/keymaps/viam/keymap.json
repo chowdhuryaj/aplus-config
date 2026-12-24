@@ -1,6 +1,6 @@
 {
     "version": 1,
-    "notes": "A+ v11: 1 flat layer, 2x8 matrix (row 0 buttons, row 1 knobs), Hold-Chords, 16 Combos, 16 Tap Dances.",
+    "notes": "A+ v20 with two motion profiles, one 2x8 layer, 128 nested Hold-Chords and 16 Tap Dances.",
     "keymap": "viam",
     "layout": "LAYOUT",
     "modules": [
