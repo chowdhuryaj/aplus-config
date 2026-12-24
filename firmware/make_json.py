@@ -80,6 +80,11 @@ motion_fields = [
 
 menus = [
     {'label': 'A+', 'content': [
+        {'label': 'Computer', 'showIf': '{id_ap_version} >= 21', 'content': [
+            dd('Host OS (set macOS behind a wireless adapter)', 'id_ap_host_os', 166, [
+                ['Auto (detect)', 0], ['macOS', 1], ['Windows / Linux', 2],
+            ]),
+        ]},
         {'label': 'Hand and lights', 'content': [
             t('Left-hand mode (mirror buttons and knobs)', 'id_ap_left_handed', 120),
             r('LED brightness', 'id_ap_led_brightness', 121, 0, 4),

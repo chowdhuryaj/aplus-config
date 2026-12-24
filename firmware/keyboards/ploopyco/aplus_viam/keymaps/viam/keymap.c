@@ -1,4 +1,4 @@
-/* Ploopy A+ v20: 1 flat layer, 128 Nested Hold-Chords (incl. push-and-turn knobs, 4-way ball gestures with movement-rate repeat curve, and Deferred drag),
+/* Ploopy A+ v21: 1 flat layer, 128 Nested Hold-Chords (incl. push-and-turn knobs, 4-way ball gestures with movement-rate repeat curve, and Deferred drag),
  * 16 Tap Dances, TD(0) drag scroll, cross-platform knob scrolling, left-hand mirror, and 8 LED colours.
  * Simultaneous combos removed in v14.
  * Copyright 2023 Colin Lam (Ploopy Corporation), 2025 Plodah, 2026 AJ.
@@ -148,10 +148,15 @@ typedef struct PACKED {
     uint16_t ball_speed_low;  // rev 3: slow ball movement rate (50..4000 counts/s)
     uint16_t ball_speed_high; // rev 3: fast ball movement rate (200..8000 counts/s)
     uint8_t  ball_rate_curve; // rev 3: curve exponent in tenths (5..30 = 0.5..3.0, default 10)
+    // v21, no cfg_rev bump: this byte was never written, so it reads 0 (Auto). v20 treats a newer
+    // cfg_rev as 0 and re-runs dyn_grow(), which would wipe Hold-Chords 32+ after a rollback.
+    uint8_t  host_os;         // AP_OS_*: overrides detected_host_os()
 } aplus_config_t;
-_Static_assert(sizeof(aplus_config_t) == 28, "append new fields and bump APLUS_CFG_REV");
+_Static_assert(sizeof(aplus_config_t) == 29, "append new fields; bump APLUS_CFG_REV if 0 is not their default");
 _Static_assert(sizeof(via_ploopystuff_config) <= APLUS_EE_OFFSET, "plodah block overlaps A+ block");
 _Static_assert(APLUS_EE_OFFSET + sizeof(aplus_config_t) <= APLUS_DYN_OFFSET, "A+ block overlaps dynamic block");
+
+enum { AP_OS_AUTO, AP_OS_MAC, AP_OS_PC };
 
 static aplus_config_t ap;
 static bool aplus_ready; // set once keyboard_post_init_aplus has set up the RGB layers
@@ -179,8 +184,9 @@ enum {
     id_ap_hc_ball_speed_low,
     id_ap_hc_ball_speed_high,
     id_ap_hc_ball_rate_curve,
+    id_ap_host_os = 166,     // 162-165: motion (aplus_motion.c)
 };
-#define APLUS_FW_VERSION 20
+#define APLUS_FW_VERSION 21
 #define APLUS_CFG_REV 4
 
 static uint32_t ap_activity; // last ball motion or key event
@@ -308,6 +314,7 @@ void aplus_via_set(uint8_t id, uint8_t *d) {
         case id_ap_hc_ball_speed_low: ap.ball_speed_low = MIN(MAX(u16(d), 50), 4000); break;
         case id_ap_hc_ball_speed_high: ap.ball_speed_high = MIN(MAX(u16(d), 200), 8000); break;
         case id_ap_hc_ball_rate_curve: ap.ball_rate_curve = MIN(MAX(d[0], 5), 30); break;
+        case id_ap_host_os: ap.host_os = MIN(d[0], AP_OS_PC); break;
         default: return;
     }
     ap_save();
@@ -337,6 +344,7 @@ void aplus_via_get(uint8_t id, uint8_t *d) {
         case id_ap_hc_ball_speed_low: put16(d, ap.ball_speed_low); break;
         case id_ap_hc_ball_speed_high: put16(d, ap.ball_speed_high); break;
         case id_ap_hc_ball_rate_curve: d[0] = ap.ball_rate_curve; break;
+        case id_ap_host_os: d[0] = ap.host_os; break;
         case id_ap_version: d[0] = APLUS_FW_VERSION; break;
         case 0: d[0] = VIA_FIRMWARE_VERSION; break;
     }
@@ -416,9 +424,20 @@ void ap_motion_task(report_mouse_t *r) {
 
 /* ---------- Keys ---------- */
 
-// Windows and Linux use the descriptor's x120 hi-res multiplier, so one notch is 120 units there.
-static bool host_hires(void) {
+// Behind a USB-to-wireless adapter (SterlingKey) QMK sees the adapter's USB host, not the computer,
+// so Host OS can override the detection.
+static os_variant_t host_os(void) {
     os_variant_t os = detected_host_os();
+    if (ap.host_os == AP_OS_MAC) return OS_MACOS;
+    if (ap.host_os == AP_OS_PC && os != OS_LINUX) return OS_WINDOWS;
+    return os;
+}
+
+// Windows and Linux use the descriptor's x120 hi-res multiplier, so one notch is 120 units there.
+// Smooth scrolling = Never also means 1-unit notches, unless Host OS is set to Windows / Linux.
+static bool host_hires(void) {
+    if (ap.hires == 2 && ap.host_os != AP_OS_PC) return false;
+    os_variant_t os = host_os();
     return os == OS_WINDOWS || os == OS_LINUX;
 }
 static int16_t notch(void) { return host_hires() ? POINTING_DEVICE_HIRES_SCROLL_MULTIPLIER : 1; }
@@ -428,7 +447,7 @@ static void add_scroll(report_mouse_t *r, uint16_t kc, int16_t amount);
 void ap_wheel_notch(uint16_t kc) { add_scroll(&wheel_pending, kc, notch()); }
 
 static bool host_mac(void) {
-    os_variant_t os = detected_host_os();
+    os_variant_t os = host_os();
     return os == OS_MACOS || os == OS_IOS;
 }
 static void tap_os(uint16_t mac, uint16_t other) {
@@ -482,7 +501,7 @@ bool ap_os_exec(uint16_t kc, bool down) {
         case OS_DESK_PREV:
             if (down) {
                 uint16_t     arrow = kc == OS_DESK_NEXT ? KC_RIGHT : KC_LEFT;
-                os_variant_t os    = detected_host_os();
+                os_variant_t os    = host_os();
                 tap_code16(os == OS_WINDOWS ? LCG(arrow) : os == OS_LINUX ? LCA(arrow) : LCTL(arrow));
             }
             break;
@@ -967,6 +986,7 @@ void keyboard_post_init_aplus(void) {
     ap.ball_speed_low  = MIN(MAX(ap.ball_speed_low, 50), 4000);
     ap.ball_speed_high = MIN(MAX(ap.ball_speed_high, 200), 8000);
     ap.ball_rate_curve = MIN(MAX(ap.ball_rate_curve, 5), 30);
+    if (ap.host_os > AP_OS_PC) ap.host_os = AP_OS_AUTO;
     if (ap.left_handed) swap_hands_on();
     dyn_init();
     motion_init(false);

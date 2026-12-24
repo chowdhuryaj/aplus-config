@@ -111,10 +111,10 @@ assert.equal(v.encodeMacros(d.macros).length, v.encodeMacros(texts).length);
 await assert.rejects(v.writeMacros(dev, ['y'.repeat(4000)], d.macroSize));
 await assert.rejects(v.check(dev, [0x14, 0, 0, 0]));
 
-// custom v20 firmware: detection, 1 flat layer, 2 rows (row 0 buttons, row 1 knobs), 2967 B macros
+// custom v21 firmware: detection, 1 flat layer, 2 rows (row 0 buttons, row 1 knobs), 2967 B macros
 const cdev = new v.FakeAPlus({ custom: true });
 assert.equal(await v.detectCustom(cdev), 24);
-assert.equal(await v.detectVersion(cdev), 20);
+assert.equal(await v.detectVersion(cdev), 21);
 assert.equal(await v.detectCustom(dev), 0);
 let c = await v.readDevice(cdev);
 assert.equal(c.custom, true);
@@ -251,7 +251,7 @@ for (const gone of [11, 12, 13, 14, 19, 20, 25, 26, 27, 29, 42, 61, 62, 63, 64, 
   129, 134, 135, 136, 137, 138, 141, 142, 146, 147, 148, 149, 150, 230, 231, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 250, 251]) {
   assert.ok(!ids.has(gone), `retired id ${gone}`);
 }
-for (const kept of [1, 4, 5, 6, 7, 21, 22, 23, 24, 28, 31, 41, 51, 88, 120, 121, 122, 123, 124, 125, 126, 127, 128, 130, 131, 132, 133, 139, 140, 143, 144, 145, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161]) {
+for (const kept of [1, 4, 5, 6, 7, 21, 22, 23, 24, 28, 31, 41, 51, 88, 120, 121, 122, 123, 124, 125, 126, 127, 128, 130, 131, 132, 133, 139, 140, 143, 144, 145, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 166]) {
   assert.ok(ids.has(kept), `expected id ${kept}`);
 }
 assert.ok(!items.some(it => /_layer$/.test(it.content[0])), 'no layer scope items in v15');
@@ -273,6 +273,9 @@ assert.deepEqual(item('id_ap_hc_ball_rate_curve').options, [5, 30]);
 for (const id of ['id_ap_hc_ball_rate_min', 'id_ap_hc_ball_rate_max', 'id_ap_hc_ball_speed_low', 'id_ap_hc_ball_speed_high', 'id_ap_hc_ball_rate_curve']) {
   assert.equal(item(id).showIf, '{id_ap_version} >= 16', id);
 }
+assert.deepEqual(item('id_ap_host_os').options.map(o => o[1]), [0, 1, 2]);
+assert.equal(v.menuEntries(def.menus).find(e => e.it.content[0] === 'id_ap_host_os').showIf, '({id_ap_version} >= 21)');
+assert.equal(v.settingsPlan(def.menus, { id_ap_host_os: 1 }, new Map([['id_ap_version', 20]])).length, 0);
 assert.deepEqual(v.HC_BALL_ACTIONS, [[0, 'Normal cursor'], [1, 'Drag scroll']]);
 assert.deepEqual(v.HC_BALL_DIRS.map(d => d.mask), [0x1000, 0x2000, 0x4000, 0x8000]);
 assert.deepEqual(v.HC_BALL_NAMES, ['Ball ↑', 'Ball ↓', 'Ball ←', 'Ball →']);
@@ -287,9 +290,10 @@ for (const name of collapse) assert.ok(labels.has(name), `COLLAPSE_SECS: no sect
 {
   const f = new v.FakeAPlus({ custom: true });
   for (const it of items) await v.readItem(f, it);
-  assert.equal(await v.readItem(f, item('id_ap_version')), 20);
+  assert.equal(await v.readItem(f, item('id_ap_version')), 21);
   assert.equal(await v.readItem(f, item('id_ap_led_flags')), 0x1F);
   assert.equal(await v.readItem(f, item('id_ap_mac_pace')), 45);
+  assert.equal(await v.readItem(f, item('id_ap_host_os')), 0);
   assert.equal(await v.readItem(f, item('id_ap_lowres_tick')), 240);
   assert.equal(await v.readItem(f, item('id_ap_combo_mirror')), 1);
   assert.equal(await v.readItem(f, item('id_ap_ds_timeout')), 30);
@@ -353,7 +357,7 @@ assert.deepEqual(v.unpackHostCfg(45), { mode: 1, liveRelease: true, ballAction: 
     id_ap_hc30_hold: 4, id_ap_hc30_sub: 0, id_ap_hc30_triggers: 0x4000, id_ap_hc30_out: 0x7E43,
     id_ap_hc31_hold: 5, id_ap_hc31_sub: 0x04, id_ap_hc31_triggers: 0x8000, id_ap_hc31_out: 0x5703,
     id_ap_td2_tap: 0x7E4A, id_ap_td2_hold: 0x7E07, id_ap_td2_dtap: 0x770F, id_ap_td2_taphold: 0x7C01, id_ap_td2_term: 350,
-    id_ap_orientation: 4, id_sniper_a_dpi: 3, id_dragscroll_straighten_enabled: 50,
+    id_ap_orientation: 4, id_ap_host_os: 1, id_sniper_a_dpi: 3, id_dragscroll_straighten_enabled: 50,
   };
   for (const [id, n] of Object.entries(want)) await v.writeItem(src, item(id), n);
   await v.writeKey(src, 0, 0, 1, 0x7E59);
@@ -542,7 +546,7 @@ assert.equal(v.ballRepeatRate(1001, { rateMin: 10, rateMax: 30, speedLow: 1000, 
     return v.settingsSnapshot(def.menus,vals);
   };
   const before = await read();
-  assert.equal(Object.keys(before).length,679);
+  assert.equal(Object.keys(before).length,680);
   for (const slot of [0,1]) v.motionFields.forEach(([, ,lo,hi],i) => {
     const it=item(v.motionId(slot,i));
     assert.deepEqual(it.options,[lo,hi]);
@@ -550,7 +554,7 @@ assert.equal(v.ballRepeatRate(1001, { rateMin: 10, rateMax: 30, speedLow: 1000, 
     assert.deepEqual(it.content.slice(1),[0,163,slot,i]);
   });
   const old = new Map([['id_ap_version',16]]);
-  assert.equal(v.settingsPlan(def.menus,before,old).skipped,413);
+  assert.equal(v.settingsPlan(def.menus,before,old).skipped,414);
   assert.equal((await v.setMotion(f,1,1,pip)).preview,true);
   assert.deepEqual(await read(),before);
   assert.deepEqual((await v.setMotion(f,0)).profile,v.motionPresets.Linear);
