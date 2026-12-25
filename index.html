@@ -485,26 +485,21 @@ body { padding-bottom:64px }
 #map-tools, #live-map { position:fixed; right:14px; z-index:50; background:var(--card); border:1px solid var(--line); box-shadow:0 6px 28px #0003; border-radius:14px }
 #map-tools { bottom:12px; display:flex; gap:6px; padding:4px; max-width:calc(100vw - 28px) }
 #map-tools button[aria-pressed=true], #map-toggle { background:var(--lime); color:var(--bg); font-weight:650 }
-#live-map { bottom:66px; max-height:calc(100dvh - 78px); max-width:calc(100vw - 24px); overflow:auto; overscroll-behavior:contain; padding:10px; font-size:clamp(12px,.85vw,15px); line-height:1.25; overflow-wrap:anywhere }
+#live-map { bottom:66px; max-height:calc(100dvh - 78px); max-width:calc(100vw - 24px); overflow:auto; overscroll-behavior:contain; padding:10px; font-size:clamp(13px,.95vw,16px); line-height:1.25; overflow-wrap:anywhere }
 #live-map.follow { pointer-events:none; bottom:auto; right:auto }
-.map-grid { display:grid; gap:10px; grid-template-columns:repeat(var(--cols),minmax(0,1fr)) }
-.map-title { margin:0 0 5px; font-weight:650 }
+.map-grid { display:flex; flex-wrap:wrap; justify-content:center; gap:10px 8px }
+.map-grid > div { width:min(100%,var(--board)) }
+.map-title { text-align:center; font-weight:700; font-size:1.12em }
 #map-names { background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:14px; width:min(420px,95vw) }
 #map-names::backdrop { background:#0007 }
 #map-names label { display:grid; grid-template-columns:40% 60%; align-items:center; margin:6px 0 }
 #map-names input { min-width:0 }
-.map-shell { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); grid-template-areas:"a b c d" "a ball ball d" "e ball ball f" "e g h f"; grid-template-rows:repeat(4,minmax(2.2em,auto)); gap:3px; padding:5px; background:var(--bg); border:1px solid var(--line); border-radius:22px }
-.map-cap, .map-ball { display:grid; place-items:center; text-align:center; padding:3px; border-radius:7px; background:var(--card2); font-weight:600 }
-.map-cap:first-child { border-top-left-radius:16px }
-.map-cap:nth-child(4) { border-top-right-radius:16px }
-.map-cap:nth-child(n+7) { border-radius:30px; border:2px dotted var(--faint) }
-.map-cap.held { background:#ff9b42; color:#281200; border-color:#9f4a00 }
-.map-ball { grid-area:ball; border-radius:50%; background:radial-gradient(ellipse at 35% 20%,#9160ce,#43206e 80%); color:white; font-size:.95em; align-content:center; padding:3px 10px }
-.map-turns { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); text-align:center; gap:3px; margin-top:4px }
-.map-turns b { display:block; color:var(--muted); font-size:.9em }
+.map-shell { display:block; width:100%; height:auto; aspect-ratio:336/366; font:bold 19px Arial,sans-serif }
+.map-shell .cap-flute { stroke:#ceabff; stroke-width:2; stroke-linecap:round }
+.map-ball text { paint-order:stroke; stroke:#23091c; stroke-width:2; stroke-linejoin:round }
+.map-turns { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); text-align:center; gap:3px; margin-top:2px }
+.map-turns b { display:block; color:var(--muted) }
 .map-note { margin-top:5px }
-@media(max-width:900px) { .map-grid { grid-template-columns:repeat(min(2, var(--cols)),minmax(0,1fr)) } }
-@media(max-width:610px) { .map-grid { grid-template-columns:1fr } }
 </style>
 </head>
 <body>
@@ -1242,6 +1237,71 @@ $('#map-names form').onsubmit = e => {
   nameDialog.close();
   drawLiveMap();
 };
+// Same CAD coordinates and paint servers as the main board. Text never sizes
+// the drawing. Wrap first, then fit the line to the available cap width.
+const mapMeasure = document.createElement('canvas').getContext('2d');
+mapMeasure.font = 'bold 19px Arial';
+function mapLines(text, width, rows) {
+  const measure = s => mapMeasure.measureText(s).width;
+  const lines = [];
+  for (const word of text.split(' ')) {
+    const last = lines.at(-1);
+    if (last && measure(last + ' ' + word) <= width) lines[lines.length - 1] += ' ' + word;
+    else lines.push(word);
+  }
+  if (lines.length > rows || lines.some(s => measure(s) > width * 1.52)) return null;
+  return lines;
+}
+function mapText(x, y, lines, width, fill) {
+  return svgEl('text', { fill, 'text-anchor':'middle' }, ...lines.map((line, i) => {
+    const length = mapMeasure.measureText(line).width;
+    return svgEl('tspan', { x, y:y + 6 + (i - (lines.length - 1) / 2) * 20,
+      ...(length > width ? { textLength:width, lengthAdjust:'spacingAndGlyphs' } : {}) }, line);
+  }));
+}
+function mapBoard(hold, title, actions, ball, label, notes) {
+  const { shell, bed, btns, knobs, ball:orb } = APLUS_SVG;
+  const board = svgEl('svg', { className:'map-shell', viewBox:'12 9 336 366', role:'img', 'aria-label':title },
+    svgEl('path', { d:shell, fill:'url(#apShellGrad)', stroke:'#1d242b', 'stroke-width':2 }),
+    svgEl('path', { d:bed, fill:'url(#apBedGrad)', stroke:'#1e2730' }));
+  for (const p of BTN_SWEEP) {
+    const col = posCol(p), bit = bitCol(col), held = bit === hold;
+    const shape = btns[p] || knobs[p - 6], { cx, cy, r } = shape;
+    const text = held ? title : label(hold == null ? data.keymap[0][col] : actions.get(1 << bit));
+    const cap = svgEl('g', { className:'map-cap' + (held ? ' held' : '') },
+      svgEl('title', {}, v.BUTTONS[p].label + ' · ' + text));
+    const paint = { fill:held ? '#ff9b42' : r ? 'url(#apKnobGrad)' : 'url(#apCapGrad)', stroke:'#241035', 'stroke-width':2 };
+    if (r) cap.append(svgEl('circle', { cx, cy, r:shape.well, fill:'#240c44' }),
+      ...makeKnobFlutes(cx, cy, r - 4.2, r + .6), svgEl('circle', { cx, cy, r:r - 3.5, ...paint }));
+    else cap.append(svgEl('path', { d:shape.d, ...paint }));
+    // Keep the lower caps clear of the curved edge next to the ball.
+    const width = r ? 64 : (p === 1 || p === 4) ? 50 : 42;
+    const rows = shape.h >= 60 ? 3 : 2;
+    const short = held ? (holdNames[hold] || text.replace(/^Bottom /, 'Btm ')) : text.replace(/^Forward$/, 'Fwd').replace('Shift+', '⇧').replace('Ctrl+', '⌃')
+      .replace('Double click', '2× click').replace('Triple click', '3× click').replace('Bspc', 'Bksp').replace('Middle click', 'Mid click');
+    let lines = mapLines(short, width, rows);
+    if (!lines) {
+      if (!held) notes.push(SHORT_NAMES[p] + '* · ' + text);
+      lines = [held ? Array.from(text).slice(0, 3).join('') + '…' : SHORT_NAMES[p] + '*'];
+    }
+    cap.append(mapText(cx, cy, lines, width, held ? '#301500' : r ? 'white' : 'var(--cap-fg)'));
+    board.append(cap);
+  }
+  const { cx, cy, r } = orb;
+  const group = svgEl('g', { className:'map-ball' },
+    svgEl('circle', { cx, cy, r:orb.well, fill:'url(#apWellGrad)' }),
+    svgEl('circle', { cx, cy, r, fill:'url(#apBallGrad)' }),
+    svgEl('circle', { cx, cy, r, fill:'#190a25', opacity:.34 }));
+  const lines = ball.map((line, i) => {
+    if (mapMeasure.measureText(line).width <= 126) return line;
+    notes.push('*' + (i + 1) + ' · ' + line);
+    return line[0] + ' *' + (i + 1);
+  });
+  group.append(mapText(cx, cy, lines, 104, 'white'));
+  board.append(group);
+  return board;
+}
+
 function drawLiveMap() {
   $('#map-rename').hidden = liveMap.hidden || !isV10();
   if (liveMap.hidden) return;
@@ -1256,14 +1316,7 @@ function drawLiveMap() {
   function card(hold, actions, ball, notes) {
     const base = hold == null;
     const title = base ? 'Nothing held' : holdNames[hold] || bitName(hold);
-    const shell = el('div', { className:'map-shell' });
-    BTN_SWEEP.forEach((physical, i) => {
-      const col = posCol(physical), bit = bitCol(col), held = bit === hold;
-      const text = held ? title : label(base ? data.keymap[0][col] : actions.get(1 << bit));
-      shell.append(el('div', { className:'map-cap' + (held ? ' held' : ''), style:'grid-area:' + 'abcdefgh'[i],
-        title:v.BUTTONS[physical].label + ' · ' + text, textContent:text }));
-    });
-    shell.append(el('div', { className:'map-ball' }, ...ball.map(t => el('div', { textContent:t }))));
+    const shell = mapBoard(hold, title, actions, ball, label, notes);
     const showTurns = data.custom && (base || KNOB_ARROWS.some((_, k) => actions.has(1 << (8 + k))));
     const turns = showTurns && KNOB_ARROWS.map((arrow, k) => {
       const code = base ? data.keymap[0][knobBaseIdx() + (lh() ? k ^ 2 : k)] : actions.get(1 << (8 + kBitFromPhys(k)));
@@ -1286,17 +1339,23 @@ function drawLiveMap() {
       else actions.set(mask, out);
     }
     if (!actions.size && !notes.length && !scroll) continue;
-    const ball = v.HC_BALL_DIRS.filter(d => actions.has(d.mask)).map(d => d.arrow + ' ' + label(actions.get(d.mask)));
+    const ball = v.HC_BALL_DIRS.filter(d => actions.has(d.mask)).map(d => {
+      const action = label(actions.get(d.mask));
+      const arrowKey = v.HC_BALL_DIRS.find(key => key.arrow === action);
+      return d.arrow + ' ' + (arrowKey ? arrowKey.label.replace('Roll ', '') : action);
+    });
     card(hold, actions, ball.length ? ball : [hcDrag(hold) ? 'Drag' : scroll ? 'Drag scroll' : 'Cursor'], notes);
   }
   if (isV22()) for (const i of slots(v.COMBO_COUNT).filter(pairBtns)) {
     const mask = pairBtns(i), out = pairOut(i), off = pairProblem(mask);
     extras.push(note('Combo · ' + btnList(mask) + ' → ' + (out > 1 ? label(out) : 'Unassigned') + (off ? ' (off · ' + off + ')' : '')));
   }
-  if (cards.length > 1) extras.unshift(note('Orange = held · — = no chord · dotted buttons = knob clicks'));
-  const cols = Math.min(3, cards.length);
-  liveMap.style.width = cols * 25 + 'em';
-  liveMap.replaceChildren(el('div', { className:'map-grid', style:'--cols:' + cols }, ...cards), ...extras);
+  if (cards.length > 1) extras.unshift(note('Orange = held · — = no chord · Round buttons = knob clicks'));
+  // Two centered rows keep a fully populated map visible on laptop screens.
+  const cols = cards.length > 5 ? Math.ceil(cards.length / 2) : cards.length;
+  liveMap.style.setProperty('--board', `clamp(224px, min(calc((100vw - 80px) / ${cols}), 32dvh), 356px)`);
+  liveMap.style.width = `calc(${cols} * (var(--board) + 8px) + 14px)`;
+  liveMap.replaceChildren(el('div', { className:'map-grid' }, ...cards), ...extras);
 }
 function moveMap(e) {
   if (!liveMap.classList.contains('follow')) return;

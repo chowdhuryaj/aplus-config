@@ -207,7 +207,13 @@ const { chromium } = require('playwright');
       await scroll.selectOption('1');
       await page.click('#map-toggle');
       assert.doesNotMatch(await page.locator('#live-map').innerText(), /↑ Z|Ball off/);
-      assert.match(await page.locator('#live-map .map-ball').last().innerText(), /Drag scroll/);
+      assert.match(await page.locator('#live-map .map-ball').last().textContent(), /Drag scroll/);
+      const drawing = page.locator('#live-map svg.map-shell').last();
+      assert.match(await drawing.locator('.held text').textContent(), /Knobleft/);
+      for (const circle of await drawing.locator('.map-ball circle, .map-cap circle').all()) {
+        const { width, height } = await circle.boundingBox();
+        assert.ok(width > 0 && Math.abs(width - height) < 0.1);
+      }
       await page.click('#map-toggle');
       await tab('Keys').click();
       await remap('mute', 'Mute');
