@@ -349,7 +349,7 @@ for (const name of collapse) assert.ok(labels.has(name), `COLLAPSE_SECS: no sect
     await v.writeItem(f, it, val);
     wrote.set(it, val);
   }
-  for (const [it, val] of wrote) assert.equal(await v.readItem(f, it), val, it.content[0]);
+  for (const [it, val] of wrote) assert.equal(await v.readItem(f, it), it.content[2] === 145 ? 1 : val, it.content[0]); // v24 always mirrors: 145 reads 1
 }
 
 // packHostCfg / unpackHostCfg incl. ballOneshot (bit 5) and invalid ballAction clamping
@@ -640,6 +640,13 @@ assert.equal(v.ballRepeatRate(1001, { rateMin: 10, rateMax: 30, speedLow: 1000, 
   use = await v.readChordUse(f);
   assert.ok(use.uses.every(n => !n) && use.changed.every(c => !c));
   assert.ok(!Object.keys(v.settingsSnapshot(def.menus, new Map())).some(k => /count/.test(k)), 'counts stay out of backups');
+}
+// v24 always mirrors: 145 takes any write and reads 1. v23 keeps the option.
+for (const [ver, want] of [[23, 0], [24, 1]]) {
+  const f = new v.FakeAPlus({ custom: true });
+  f.values.set('0,130', [ver]);
+  await v.writeItem(f, item('id_ap_combo_mirror'), 0);
+  assert.equal(await v.readItem(f, item('id_ap_combo_mirror')), want);
 }
 // v24 ball gestures: settings, practice counts, tap dance references, and backups across versions
 {

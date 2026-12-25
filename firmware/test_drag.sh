@@ -39,6 +39,7 @@ static uint16_t now=100;
 #define is_swap_hands_on() false
 pos hand_swap_config[1][8];
 bool ap_hc_mirror(void){return true;}
+void ap_hand_changed(void){}
 void ap_led_hc_flash(void){}
 void ap_hc_drag_set(bool on){assert(!on);}
 void ap_hc_ball_rate_cfg(ap_ball_rate_t *cfg){assert(0);}

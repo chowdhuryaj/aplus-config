@@ -112,7 +112,7 @@ static void chord_output(void){ // a chord that sends MB1 can be locked too
 static void hands(void){
     for(int m=0;m<2;m++){
         setup();
-        mirror=m; swapped=true; tick(1);
+        mirror=m; swapped=true; tick(1);                      // the old option makes no difference
         down(BR); tap(KL); up(BR); tick(50); assert(host==1); // left-hand mode: both buttons are on the other side
         down(BR); assert(!host); up(BR); clean();
         down(BR); tap(KL); up(BR); assert(host==1);
@@ -269,11 +269,11 @@ static void cruise_stops(void){
     cruise_at(14); seen(); ms+=5000; tick(34); assert(notches<=3); tap(TL); clean();
 }
 
-// Mirror off: a button held across a hand switch shares its column with the opposite button. Letting go of one must
-// not be taken for the other: the held button would still start chords, and its click could stay down.
+// A button held across a hand switch shares its column with the opposite button. Once both are let go, neither may
+// still start chords, and no click may stay down.
 static void hand_switch_while_held(void){
     for(int a=0;a<8;a++) for(int first=0;first<2;first++){
-        setup(); mirror=false; tick(1);
+        setup(); tick(1);
         int b=hand_swap_config[0][a].col, other_btn=(a==TL||b==TL)?BL:TL, trig=(a==TLL||b==TLL)?BR:TLL;
         for(int c=0;c<8;c++){dyn.hc[c].hold_btn=AP_HC_UNUSED; keys[c]=0x31+c;}
         dyn.hc[9]=(ap_hc_t){.hold_btn=a,.trigger_mask=1<<trig,.out=0x30};
@@ -282,7 +282,7 @@ static void hand_switch_while_held(void){
         up(first?a:b); up(first?b:a);
         down(trig); assert(!pressed[0x30]);                           // neither is held any more
         up(trig); up(other_btn); clean();
-        swapped=false; mirror=true; tick(1); clean();
+        swapped=false; tick(1); clean();
     }
 }
 // A key let go while the computer sleeps must not stay down there. Still held: it stays down.
@@ -367,7 +367,7 @@ static int clicks(int c){int m=button_of(c); return m>=0&&keys[c]==code[m]?downs
 // both release orders, both hands. Exactly the combo inside the window, exactly two plain clicks outside it.
 static void combos(void){
     int cs[6]={BL,TLL,TL,TR,TRR,BR};
-    for(int hand=0;hand<3;hand++) for(int x=0;x<6;x++) for(int y=0;y<6;y++) for(int mode=0;mode<8;mode++) for(int gap=0;gap<=60;gap+=gap>=36&&gap<44?1:6) for(int rel=0;rel<2;rel++){
+    for(int hand=0;hand<2;hand++) for(int x=0;x<6;x++) for(int y=0;y<6;y++) for(int mode=0;mode<8;mode++) for(int gap=0;gap<=60;gap+=gap>=36&&gap<44?1:6) for(int rel=0;rel<2;rel++){
         int a=cs[x], b=cs[y];
         if(a==b) continue;
         setup();
@@ -376,9 +376,9 @@ static void combos(void){
         dyn.hc_host[a]=(mode%3)|(mode&4);
         if(mode>=3) dyn.hc[9]=(ap_hc_t){.hold_btn=a,.trigger_mask=1<<KL,.out=0x31}; // a hosts an unrelated chord
         pair(3,a,b,CB);
-        swapped=hand>0; mirror=hand<2; tick(1);
+        swapped=hand; tick(1);
         // Physical buttons that reach the firmware as columns a and b.
-        #define P(c) (swapped&&mirror?hand_swap_config[0][c].col:(c))
+        #define P(c) (swapped?hand_swap_config[0][c].col:(c))
         seen();
         key(P(a),true);
         if(gap){tick(gap-1); ball_x=2; tick(1);} // with a nudge
@@ -392,7 +392,7 @@ static void combos(void){
         int own=0; for(int i=0;i<5;i++) own+=downs[i];
         own+=other-pressed[CB];
         assert(own==(hit?0:2));
-        swapped=false; mirror=true; tick(1); clean();
+        swapped=false; tick(1); clean();
     }
 }
 // How long a press waits. Not in a combo: not at all. In a combo: until the window closes, or nothing extra if it waits anyway.
@@ -687,7 +687,7 @@ int main(void){
     combo_one_result();
     multi_click();
     fuzz();
-    puts("v23 click lock, cruise scroll, chord counter, combo, multi-click, sleep and reboot checks passed");
+    puts("click lock, cruise scroll, chord counter, combo, multi-click, sleep and reboot checks passed");
 }
 C
 model_build "$tmp/test.c" "$tmp/test"

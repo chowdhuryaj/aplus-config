@@ -187,7 +187,7 @@ menus = [
             {**r('Ball repeat speed curve (tenths, 10 = 1.0 linear)', 'id_ap_hc_ball_rate_curve', 161, 5, 30), 'showIf': '{id_ap_version} >= 16'},
             r('Move-unblock distance for Smart mode (ball counts)', 'id_ap_hc_move_thresh', 153, 1, 60),
             r('Smart auto-unblock delay (ms, 0 = move only)', 'id_ap_hc_unblock_ms', 154, 0, 2000),
-            t('Mirror Hold-Chords in left-hand mode', 'id_ap_combo_mirror', 145),
+            t('Mirror Hold-Chords in left-hand mode (v23 and older, v24 always does)', 'id_ap_combo_mirror', 145),
         ]},
         {'label': 'Host button modes', 'content': [
             r(f'{n} host config', f'id_ap_hc_host{c}', 152, 0, 63, c)

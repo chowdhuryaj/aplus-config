@@ -4,8 +4,8 @@
  * Combos (two buttons together) were removed in v14 and came back inside the chord press path in v22; COMBO_ENABLE stays on in keymap.json solely
  * so QMK's action_tapping.c preserves keyrecord_t.keycode for TD(1..16) inside Hold-Chords.
  * Tap dance n is TD(n), n = 1..16 (TD(0) is plodah's drag scroll dance).
- * Hold-Chords match row-0 button columns. QMK swap_hands has already mirrored the column;
- * with "mirror" off it is mapped back so chords stay on the same physical buttons in left-hand mode.
+ * Hold-Chords match row-0 button columns. In left-hand mode QMK swap_hands has already mirrored the column, so
+ * everything here is in terms of the right-hand layout and needs no mirroring of its own.
  * Own compilation unit: QMK compiles keymap.c inside keymap_introspection.c, whose weak
  * tap_dance_get we override here. GPL-2.0-or-later. */
 #include QMK_KEYBOARD_H
@@ -139,8 +139,6 @@ uint16_t combo_count(void) { return 0; }
 #define HC_BALL_IDLE_RESET_MS 250
 
 static bool        hc_replaying;
-static uint8_t     hc_unmirrored; // post-swap cols whose press was mapped back, so the release maps the same way
-static uint8_t     hc_direct;     // the same for presses that were not mapped back
 
 static uint8_t     hc_held;                    // primary host buttons currently down
 static uint8_t     hc_armed;                   // hosts in hc_held that have crossed hc_hold_term (latched)
@@ -461,27 +459,6 @@ static uint32_t hc_ball_gain_q16(uint32_t v, const ap_ball_rate_t *cfg) {
     return gain ? gain : 1U;
 }
 
-// Row-0 column a Hold-Chord sees. QMK swap_hands already mirrored it; un-mirror when mirror is off.
-// hand_swap_config is an involution, so applying it again gives the physical button.
-static uint8_t hc_col(keyrecord_t *r) {
-    uint8_t col = r->event.key.col, bit = 1U << col;
-    if (r->event.pressed) {
-        if (is_swap_hands_on() && !ap_hc_mirror()) {
-            hc_unmirrored |= bit;
-            return pgm_read_byte(&hand_swap_config[0][col].col);
-        }
-        hc_direct |= bit;
-        return col;
-    }
-    uint8_t other = pgm_read_byte(&hand_swap_config[0][col].col);
-    bool    un    = hc_unmirrored & bit;
-    // A hand switch with a button held can put two buttons on this column. The one that is up now was let go.
-    if (un && (hc_direct & bit)) un = !(matrix_get_row(0) & (1U << other));
-    if (un) hc_unmirrored &= ~bit;
-    else hc_direct &= ~bit;
-    return un ? other : col;
-}
-
 static void hc_send_record(keyrecord_t r) {
     hc_replaying = true;
 #ifndef NO_ACTION_TAPPING
@@ -731,7 +708,6 @@ static bool hc_pair(uint8_t a, uint8_t b) { // pressing b while a is held starts
 
 // Click Lock has its own two-button meaning, so its button is never part of a combo.
 static bool cb_is_lock(uint8_t c) {
-    if (is_swap_hands_on() && !ap_hc_mirror()) c = pgm_read_byte(&hand_swap_config[0][c].col);
     return keymap_key_to_keycode(0, (keypos_t){.row = 0, .col = c}) == AP_CLICK_LOCK;
 }
 
@@ -1061,7 +1037,7 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
     if (record->event.type != KEY_EVENT || record->event.key.row != 0 || record->event.key.col >= AP_HOST_COUNT) {
         return true;
     }
-    uint8_t col = hc_col(record);
+    uint8_t col = record->event.key.col; // QMK has mirrored it in left-hand mode
     uint8_t bit = 1U << col;
 
     if (record->event.pressed) {
@@ -1331,7 +1307,7 @@ void ap_hc_task(void) {
     if (hand != is_swap_hands_on()) {
         hand = !hand;
         ap_click_unlock(CL_ALL);
-        ap_cruise_stop();
+        ap_hand_changed();
     }
 
     cb_task();

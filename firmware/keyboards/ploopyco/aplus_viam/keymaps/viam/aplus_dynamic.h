@@ -97,7 +97,7 @@ void     ap_wheel_notch(uint16_t kc);                     // keymap.c
 bool     ap_td_custom(uint16_t kc, bool down, bool held); // keymap.c
 bool     ap_os_exec(uint16_t kc, bool down);              // keymap.c: OS-aware keycodes
 bool     ap_os_repeat_ok(uint16_t kc);                    // keymap.c: OS-aware keys valid for TD repeat
-bool     ap_hc_mirror(void);                              // keymap.c: hold-chords follow left-hand mirroring
+void     ap_hand_changed(void);                           // keymap.c: stops cruise scroll and restarts both knobs
 void     ap_led_hc_flash(void);                           // keymap.c: hold-chord fired
 typedef struct {
     uint16_t thresh;

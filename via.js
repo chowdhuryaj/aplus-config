@@ -956,6 +956,7 @@ export class FakeAPlus {
         }
         if (id === 0x07 && b === 173 && c && !this.values.get(key)[0]) await this.cmd([7, 0, 174]); // practice starts from zero
         if (id === 0x07) this.values.set(key, [...req.slice(3 + n)]);
+        if (id === 0x08 && b === 145 && this.values.get('0,130')[0] >= 24) { r[3] = 1; break; } // always mirrored
         if (id === 0x08) r.set(this.values.get(key) ?? [], 3 + n); // get: value follows the index bytes
         break;
       }

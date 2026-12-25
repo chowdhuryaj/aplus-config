@@ -754,7 +754,7 @@ body { padding-bottom:64px }
     </div>
     <div id="m-map">
       <nav class="tabs" id="layers"></nav>
-      <div id="handnote" class="small muted hidden">Left-hand mode: diagram is mirrored to match the buttons under your fingers.</div>
+      <div id="handnote" class="small muted hidden"></div>
       <div id="diaghint" class="diag-hint hidden"></div>
       <div id="device"></div>
       <div id="virt" class="virt"></div>
@@ -846,7 +846,9 @@ const hcOpen = new Map(); // slot -> { hold, sub } for newly added empty button 
 const BACKUP_KEY = 'aplus-backup-before-flash';
 const KNOBS = ['Left knob up', 'Left knob down', 'Right knob up', 'Right knob down'];
 const KNOB_ARROWS = ['L ↑', 'L ↓', 'R ↑', 'R ↓'];
-const selName = i => i < 8 ? btnName(i) : data?.rows === 2 ? (KNOBS[i - 8] || `Knob ${i - 8}`) : i < 16 ? `Flick ${i - 8}` : i < 24 ? (KNOBS[i - 16] || `Knob ${i - 16}`) : `Ball ${i - 24}`;
+// Knob turn as seen on the desk (0-3: L↑ L↓ R↑ R↓) <-> its place in the keymap. Left-hand mode swaps the knobs, not the turn. Works both ways.
+const knobKey = k => lh() ? k ^ 2 : k;
+const selName = i => i < 8 ? btnName(i) : data?.rows === 2 ? (KNOBS[knobKey(i - 8)] || `Knob ${i - 8}`) : i < 16 ? `Flick ${i - 8}` : i < 24 ? (KNOBS[knobKey(i - 16)] || `Knob ${i - 16}`) : `Ball ${i - 24}`;
 const layerNames = () => v.layerNames(!!data?.custom);
 const isV7 = () => !!data?.custom && vals.get('id_ap_version') >= 7;
 const isV10 = () => !!data?.custom && vals.get('id_ap_version') >= 10;
@@ -863,6 +865,7 @@ const isV20 = () => !!data?.custom && vals.get('id_ap_version') >= 20;
 const hcSlotLimit = () => isV20() ? v.HC_COUNT : isV14() ? 32 : 24;
 const lh = () => !!data?.custom && vals.get('id_ap_left_handed') === 1;
 const posCol = c => lh() ? v.mirrorCol(c) : c;
+// Hold-Chords and combos stayed on the same physical buttons if the mirror option of v23 and older was off. v24 always answers on.
 const bitCol = c => lh() && vals.get('id_ap_combo_mirror') === 0 ? v.mirrorCol(c) : c;
 const btnName = c => v.BUTTONS[posCol(c)].label;
 const bitName = b => btnName(bitCol(b));
@@ -1023,7 +1026,6 @@ const hcSubMask = i => !isV14() ? 0 : hcDraft?.i === i ? (hcDraft.sub || 0) : hc
 const hcTrigs = i => hcDraft?.i === i ? hcDraft.triggers : hc(i, 'triggers');
 const kBitFromPhys = pk => lh() && vals.get('id_ap_combo_mirror') !== 0 ? (pk ^ 2) : pk;
 const physFromKBit = kb => lh() && vals.get('id_ap_combo_mirror') !== 0 ? (kb ^ 2) : kb;
-const kBitFromKeymap = i => lh() && vals.get('id_ap_combo_mirror') === 0 ? (i ^ 2) : i;
 const knobBitIdx = mask => [0, 1, 2, 3].find(k => mask & (1 << (8 + k))) ?? -1;
 const ballBitIdx = mask => [0, 1, 2, 3].find(d => mask & (1 << (12 + d))) ?? -1;
 const hcTrigText = mask => {
@@ -1324,7 +1326,7 @@ function drawLiveMap() {
     const shell = mapBoard(hold, title, actions, ball, label, notes);
     const showTurns = data.custom && (base || KNOB_ARROWS.some((_, k) => actions.has(1 << (8 + k))));
     const turns = showTurns && KNOB_ARROWS.map((arrow, k) => {
-      const code = base ? data.keymap[0][knobBaseIdx() + (lh() ? k ^ 2 : k)] : actions.get(1 << (8 + kBitFromPhys(k)));
+      const code = base ? data.keymap[0][knobBaseIdx() + knobKey(k)] : actions.get(1 << (8 + kBitFromPhys(k)));
       return el('div', {}, el('b', { textContent:arrow }), label(code));
     });
     cards.push(el('div', {}, el('div', { className:'map-title', textContent:title }), shell,
@@ -1430,6 +1432,7 @@ function draw() {
   const showCompass = isV15() && !hcMouse(holdBit) && ((isHcMode && hcEd == null) || (aimed && ballBitIdx(highlightMask) >= 0));
 
   $('#handnote').classList.toggle('hidden', !lh());
+  $('#handnote').textContent = 'Left-hand mode: everything is mirrored. The picture shows the buttons and knobs under your fingers.' + (lh() && vals.get('id_ap_combo_mirror') === 0 ? ' Except Hold-Chords and combos: their mirror option is off.' : '');
   const chordHint = aimed ? ['Editing ', ...chordPills(holdBit, subMask, highlightMask)]
     : isHcMode && hcEd == null ? [...chordPills(hcHost, hcSub), showCompass ? ' then click what to press, turn or roll.' : ' then click what to press or turn.'] : null;
   const hintText = hcEd != null ? 'Select one or more triggers. Dashed outlines mark held buttons.'
@@ -1675,7 +1678,7 @@ function draw() {
   for (let pk = 0; pk < 4; pk++) {
     const kb = kBitFromPhys(pk);
     const inMask = !!(highlightMask & (1 << (8 + kb)));
-    const isSelTick = keySel && data?.custom && sel === knobBase + pk;
+    const isSelTick = keySel && data?.custom && sel === knobBase + knobKey(pk);
     if (inMask) syncKnobArcs(pk, true, true);
     else if (isSelTick) syncKnobArcs(pk, true, false);
   }
@@ -1702,6 +1705,19 @@ function draw() {
 }
 
 const PICKERS = ['Keys', 'Layers', 'Any'];
+// The hand can be switched on the A+ itself. Follow it while the page is open.
+async function followHand() {
+  const d = dev, it = d && data?.custom && findItem('id_ap_left_handed');
+  if (!it || document.hidden || page === 'Flash' || page === 'Device' || page === 'Motion') return;
+  try {
+    const left = await v.readItem(d, it);
+    if (dev !== d || left === vals.get(it.content[0])) return;
+    vals.set(it.content[0], left);
+    buildSettings(); draw();
+    status(left ? 'Left-hand mode. Everything is mirrored.' : 'Right-hand mode.');
+  } catch {}
+}
+(function again() { setTimeout(() => followHand().finally(again), 1500); })();
 const openPage = guard(async p => {
   const it = dev && data?.custom && findItem('id_ap_left_handed');
   if (it) vals.set(it.content[0], await v.readItem(dev, it));
@@ -1731,9 +1747,9 @@ function drawVirtual(highlightMask = 0) {
   const knobBase = knobBaseIdx(), aimed = aimedHc();
   const isHcMode = (page === 'Hold-Chords' || aimed) && isV10();
   const vk = pk => {
-    const i = knobBase + pk;
+    const i = knobBase + knobKey(pk);
     const code = data.keymap[layer][i], ti = def?.menus ? tdIdx(code) : -1;
-    const kb = kBitFromKeymap(pk), kMask = 1 << (8 + kb);
+    const kb = kBitFromPhys(pk), kMask = 1 << (8 + kb);
     const sameKnob = (hcHost === 6 && kb < 2) || (hcHost === 7 && kb >= 2);
     const hcBlocked = isHcMode && !isV12() && sameKnob;
     const hcPickingKnob = page === 'Hold-Chords' && hcEdit != null;
@@ -1780,7 +1796,7 @@ function stepKeySel(dir) {
   if (!data) return;
   const knobBase = knobBaseIdx();
   if (data.custom && sel >= knobBase && sel < knobBase + 4) {
-    sel = knobBase + (((sel - knobBase) + dir + 4) % 4);
+    sel = knobBase + knobKey((knobKey(sel - knobBase) + dir + 4) % 4);
   } else {
     const seq = physBtnSeq();
     const idx = Math.max(0, seq.indexOf(sel < 8 ? sel : seq[0]));
@@ -1825,7 +1841,7 @@ function drawAdvBar() {
   if (!show) return;
   const knobBase = knobBaseIdx();
   const isKnob = data.custom && sel >= knobBase && sel < knobBase + 4;
-  const seqLabel = isKnob ? KNOB_ARROWS.map((a, i) => ({ txt: a, active: sel === knobBase + i, pick: () => { sel = knobBase + i; tdSlot = null; draw(); } }))
+  const seqLabel = isKnob ? KNOB_ARROWS.map((a, i) => ({ txt: a, active: sel === knobBase + knobKey(i), pick: () => { sel = knobBase + knobKey(i); tdSlot = null; draw(); } }))
     : physBtnSeq().map(c => ({ txt: SHORT_NAMES[posCol(c)], active: sel === c, pick: () => { sel = c; tdSlot = null; draw(); } }));
 
   const toggle = el('label', { className: 'chip', title: 'Automatically advance to the next button, knob tick, tap dance slot, or Hold-Chord trigger after picking a key' },
@@ -3218,7 +3234,7 @@ function drawHoldChords(mappings = false) {
   const top = el('div', { className: 'row' },
     el('span', { className: 'badge', style: 'margin-left:0', textContent: `${used} / ${limit} chords` }),
     el('span', { className: 'badge', textContent: `${tdUsedCount()} / ${v.TD_COUNT} TD` }),
-    mirrorToggle('Mirror in left-hand mode'),
+    isV24() ? '' : mirrorToggle('Mirror in left-hand mode'),
     isV15() ? el('label', { className: 'small muted', title: 'Trackball movement needed to fire a Hold-Chord ball gesture (counts)' }, 'Gesture dist ',
       el('input', { type: 'range', min: 10, max: 1000, step: 5, value: ballThresh, style: 'width:5.5em;vertical-align:middle',
         oninput: e => { e.target.nextSibling.textContent = `${e.target.value} ct`; },
@@ -3589,7 +3605,7 @@ const assign = guard(async (code, usedMods = false) => {
   if (autoAdvance) {
     const knobBase = knobBaseIdx();
     if (data.custom && sel >= knobBase && sel < knobBase + 4) {
-      sel = knobBase + ((sel - knobBase + 1) % 4);
+      sel = knobBase + knobKey((knobKey(sel - knobBase) + 1) % 4);
     } else {
       const seq = physBtnSeq();
       const idx = seq.indexOf(sel);
@@ -4186,6 +4202,8 @@ function tabOf(menu, sec) {
   return null;
 }
 const infoOnly = v.isInfoOnly;
+// v24 reverses a knob together with its keys, so in left-hand mode each setting belongs to the knob on the other side.
+const itemLabel = it => isV24() && lh() && /^id_ap_invert_[lr]$/.test(it.content[0]) ? it.label.replace(/left|right/, s => s === 'left' ? 'right' : 'left') : it.label;
 const secTitle = l => l.replace(/\s*\(.*\)\s*$/, '').replace(/:.*$/, '');
 function fmt(it, n) {
   const s = it.label + ' ' + it.content[0];
@@ -4233,7 +4251,7 @@ function buildSettings() {
       if (it.type === 'color') draw();
       else if (it.type === 'keycode') drawLiveMap();
       if (id === 'id_ap_left_handed' || id === 'id_ap_combo_mirror') { buildSettings(); draw(); }
-      status(`Saved ${title} › ${it.label}`);
+      status(`Saved ${title} › ${itemLabel(it)}`);
     });
     if (BITS[id]) return el('span', { className: 'keys', style: 'margin:0' }, ...BITS[id].map((text, bit) => el('label', { className: 'chip small' },
       el('input', { type: 'checkbox', checked: !!(val >> bit & 1), onchange: e => save(e.target.checked ? vals.get(id) | 1 << bit : vals.get(id) & ~(1 << bit)) }), text)));
@@ -4255,7 +4273,7 @@ function buildSettings() {
       val ? el('button', { className: 'kclear', textContent: '×', title: 'Clear', ariaLabel: 'Clear ' + label, onclick: () => save(0) }) : '');
   };
   const row = (it, title) => el(it.type === 'keycode' || BITS[it.content[0]] ? 'div' : 'label', { className: 'srow', dataset: { showif: it.showIf || '' } },
-    el('span', { textContent: it.label }), control(it, it.content[0], title));
+    el('span', { textContent: itemLabel(it) }), control(it, it.content[0], title));
   const secs = def.menus.flatMap(m => m.content.map(sec => ({ m, sec, tab: tabOf(m.label, sec.label), items: sec.content.filter(it => !infoOnly(it)) })))
     .filter(x => x.tab === stab && x.items.length);
   const hints = {

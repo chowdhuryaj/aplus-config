@@ -8,7 +8,7 @@
 typedef struct {int16_t x,y,h,v; uint8_t buttons;} report_mouse_t;
 typedef struct {int col,row;} pos;
 typedef struct {struct {pos key; int type; uint16_t time; bool pressed;} event; uint16_t keycode; struct {uint8_t count;} tap;} keyrecord_t;
-typedef struct {bool pressed,finished; int count;} tap_dance_state_t;
+typedef struct {bool pressed,finished; uint8_t count;} tap_dance_state_t; // 8 bits as in QMK: a knob can tap a dance hundreds of times
 #define APLUS_DYN_OFFSET 64
 #define EECONFIG_USER_DATA_SIZE 1056
 #include "aplus_dynamic.h"
@@ -39,16 +39,23 @@ uint32_t ms=1000;
 #define timer_elapsed(t) ((uint16_t)(ms-(t)))
 #define timer_elapsed32(t) (ms-(t))
 static uint8_t row0;
-static bool swapped, mirror=true;
+static bool swapped;
+#define mirror ap.combo_mirror // the option of v23 and older
 #define matrix_get_row(r) row0
 #define is_swap_hands_on() swapped
-const pos hand_swap_config[1][8]={{{5,0},{4,0},{3,0},{2,0},{1,0},{0,0},{7,0},{6,0}}};
-bool ap_hc_mirror(void){return mirror;}
+#define keypos_t pos
+#define PROGMEM
+#define MATRIX_ROWS 2
+#define MATRIX_COLS 8
+#include "hands.inc"
+static void swap_hands_on(void){swapped=true;}
+static void swap_hands_off(void){swapped=false;}
+bool ap_hc_mirror(void);
 void ap_led_hc_flash(void){}
 void ap_hc_drag_set(bool on){(void)on;}
 void ap_hc_ball_rate_cfg(ap_ball_rate_t *c){*c=(ap_ball_rate_t){.thresh=40,.speed_low=200,.speed_high=2000,.curve=10};}
 bool ap_os_repeat_ok(uint16_t k){(void)k; return false;}
-void ap_wheel_notch(uint16_t k){(void)k;}
+void ap_wheel_notch(uint16_t k);
 static void ap_cruise_toggle(void);
 bool ap_td_custom(uint16_t kc,bool down,bool held){
     (void)held;
@@ -122,8 +129,8 @@ void action_tapping_process(keyrecord_t r);
 tap_dance_state_t *tap_dance_get_state(int i);
 bool preprocess_tap_dance(uint16_t kc,keyrecord_t *r);
 static uint16_t keys[8];
-#define keypos_t pos
-static uint16_t keymap_key_to_keycode(int l,pos p){(void)l; return keys[p.col];}
+static uint16_t knob_keys[4]={MS_WHLU,MS_WHLD,KC_VOLD,KC_VOLU}; // L up, L down, R up, R down
+static uint16_t keymap_key_to_keycode(int l,pos p){(void)l; return p.row?(p.col<4?knob_keys[p.col]:0):keys[p.col];}
 #include "hosts.inc"
 
 /* Storage: 4 KB EEPROM, with write counting for flash wear. */
@@ -157,8 +164,18 @@ void leds_refresh(void){}
 typedef enum {OS_UNSURE,OS_LINUX,OS_WINDOWS,OS_MACOS,OS_IOS} os_variant_t;
 static os_variant_t os=OS_MACOS;
 static os_variant_t detected_host_os(void){return os;}
-static struct {uint8_t hires,host_os,div_v,div_h,mac_scroll_pace,ds_timeout,cruise_limit; uint8_t orientation; uint16_t lowres_tick,key_tick; bool invert_l,invert_r,drag_lines;} ap;
+#include "config.inc"
+static aplus_config_t ap;
+bool ap_hc_mirror(void){return ap.combo_mirror;}
 static int blinks;
+static bool aplus_ready;
+static void hand_anim_start(bool left){(void)left;}
+static void ap_apply_led(void){}
+static void ap_save(void){}
+static int16_t sat16(int32_t v){return MIN(MAX(v,INT16_MIN),INT16_MAX);}
+#define VIA_FIRMWARE_VERSION 3
+void aplus_via_set(uint8_t id,uint8_t *d);
+void aplus_via_get(uint8_t id,uint8_t *d);
 static void blink(int n){(void)n; blinks++;}
 static uint8_t app_mod, app_down;
 static uint32_t app_t, ap_activity;
@@ -168,8 +185,8 @@ static uint16_t angle[2]; // knob positions, 5760 = one turn
 static uint16_t tmag5273_get_angle(uint8_t a){return angle[a];}
 static int16_t calculate_wheel_delta(uint16_t a,uint16_t b){int d=a-b; return d>2880?d-5760:d<-2880?d+5760:d;}
 static uint32_t ap_scroll_t;
-static uint16_t virtual_keycode(uint8_t row,uint8_t col){(void)row; return (uint16_t[]){MS_WHLU,MS_WHLD,KC_VOLD,KC_VOLU}[col];}
-static void tap_virtual(uint8_t row,uint8_t col){(void)row;(void)col; other++;}
+#define MAKE_KEYEVENT(r,c,down) (keyrecord_t){.event={.key={.col=(c),.row=(r)},.pressed=(down),.time=timer_read()}}
+static void action_exec(keyrecord_t r);
 static struct {uint8_t dpi_config;} keyboard_config;
 static uint16_t dpi_array[]={500,800,1200,1600,2400};
 static uint32_t ap_motion_t;
@@ -181,13 +198,14 @@ static uint8_t dynamic_keymap_macro_get_count(void){return 16;}
 static void dynamic_keymap_macro_get_buffer(uint16_t at,uint16_t n,uint8_t *d){memcpy(d,ee+1129+at,n);}
 static void dynamic_keymap_macro_set_buffer(uint16_t at,uint16_t n,uint8_t *d){memcpy(ee+1129+at,d,n);}
 int16_t ap_scroll_notch(void);
-static int16_t sat16(int32_t v){return MIN(MAX(v,INT16_MIN),INT16_MAX);}
 #include "better_dragscroll.c"
 #include "td0.inc"
 static int release_after=-1; // ms until bottom left is let go while the firmware waits to reboot
 static void matrix_scan(void){if(release_after>=0&&!release_after--) row0&=~1;}
 #include "keymap.inc"
 int16_t ap_scroll_notch(void){return notch();}
+void ap_wheel_notch(uint16_t kc){add_scroll(&wheel_pending,kc,notch());}
+#define AP_HAND 0x7E1C
 
 /* Tap dance engine, following QMK's process_tap_dance.c. */
 static tap_dance_state_t dance[AP_TD_COUNT+1];
@@ -234,9 +252,20 @@ static void process(uint16_t kc,keyrecord_t *r){
         if(down) ap_cruise_toggle();
     } else if(kc==AP_DBLCLK||kc==AP_TPLCLK){
         if(down) ap_multi_click(kc==AP_DBLCLK?2:3);
+    } else if(kc==AP_HAND){
+        if(down){uint8_t v=!ap.left_handed; aplus_via_set(id_ap_left_handed,&v);}
+    } else if(kc>=MS_WHLU&&kc<=MS_WHLR){
+        if(down) ap_wheel_notch(kc);
     } else if(kc>KC_TRNS) key_code(kc,down);
 }
-void action_tapping_process(keyrecord_t r){process(r.keycode?r.keycode:keys[r.event.key.col],&r);}
+void action_tapping_process(keyrecord_t r){process(r.keycode?r.keycode:keymap_key_to_keycode(0,r.event.key),&r);}
+static void action_exec(keyrecord_t r){ // the mirroring of QMK's process_hand_swap: a release goes where its press went
+    static bool was[MATRIX_ROWS][MATRIX_COLS];
+    pos p=r.event.key;
+    if(r.event.pressed) was[p.row][p.col]=swapped;
+    if(was[p.row][p.col]) r.event.key=hand_swap_config[p.row][p.col];
+    if(ap_hc_pre_process(keymap_key_to_keycode(0,r.event.key),&r)) action_tapping_process(r);
+}
 static int ball_x, ball_y;
 static void tick(int n){
     while(n--){
@@ -255,12 +284,8 @@ static void tick(int n){
     }
 }
 static void key(int col,bool down){
-    static bool was_swapped[8]; // QMK remembers the hand mode of each press for its release
     row0=down?row0|1<<col:row0&~(1<<col);
-    if(down) was_swapped[col]=swapped;
-    int c=was_swapped[col]?hand_swap_config[0][col].col:col;
-    keyrecord_t r={.event={.key.col=c,.pressed=down,.time=timer_read()}};
-    if(ap_hc_pre_process(keys[c],&r)) process(keys[c],&r);
+    action_exec(MAKE_KEYEVENT(0,col,down));
 }
 static void down(int c){key(c,true); tick(5);}
 static void up(int c){key(c,false); tick(5);}
@@ -288,6 +313,7 @@ static void setup(void){
     dyn.hc[3]=(ap_hc_t){.hold_btn=BR,.trigger_mask=1<<BL,.out=0x28};
     other=0;
     memset(downs,0,sizeof downs);
+    ap.combo_mirror=true;
     ap.hires=ap.host_os=ap.cruise_limit=0; ap.div_v=2; ap.div_h=1; ap.mac_scroll_pace=45; ap.lowres_tick=ap.key_tick=240; ap.drag_lines=false;
     os=OS_MACOS;
     seen();

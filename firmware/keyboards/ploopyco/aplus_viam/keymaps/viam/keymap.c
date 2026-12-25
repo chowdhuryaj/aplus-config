@@ -145,7 +145,7 @@ typedef struct PACKED {
     bool     drag_lines;      // drag scroll in whole notches instead of smooth (Windows/Linux)
     uint8_t  orientation;     // 0-7: device turned clockwise by 45° steps (4 = upside down)
     uint8_t  ds_timeout;      // toggled drag scroll ends after this many idle seconds, 0 = never
-    bool     combo_mirror;    // combos and hold-chords follow left-hand mirroring
+    bool     combo_mirror;    // unused since v24, which always mirrors. Kept for a return to v23 or older
     uint16_t ball_thresh;     // rev 2: Hold-Chord ball gesture distance threshold (counts, 10..1000)
     uint8_t  ball_rate_min;   // rev 3: slow repeat rate (0 = fixed-distance, 1..60 repeats/s)
     uint8_t  ball_rate_max;   // rev 3: fast / max repeat rate (0 = unlimited when min=0, 1..100 repeats/s)
@@ -298,8 +298,6 @@ static void hand_anim_start(bool to_left) {
     hand_t       = timer_read32();
 }
 
-bool ap_hc_mirror(void) { return ap.combo_mirror; }
-
 void aplus_via_set(uint8_t id, uint8_t *d) {
     if (motion_via(id, d, true) || dyn_via_set(id, d) || gesture_via(id, d, true)) return;
     switch (id) {
@@ -353,7 +351,7 @@ void aplus_via_get(uint8_t id, uint8_t *d) {
         case id_ap_orientation: d[0] = ap.orientation; break;
         case id_ap_ds_timeout: d[0] = ap.ds_timeout; break;
         case id_ap_led_flags: d[0] = ap.led_flags; break;
-        case id_ap_combo_mirror: d[0] = ap.combo_mirror; break;
+        case id_ap_combo_mirror: d[0] = 1; break; // always, whatever older firmware stored
         case id_ap_mac_pace: d[0] = ap.mac_scroll_pace; break;
         case id_ap_hc_ball_thresh: put16(d, ap.ball_thresh); break;
         case id_ap_hc_ball_rate_min: d[0] = ap.ball_rate_min; break;
@@ -374,6 +372,10 @@ static void tap_virtual(uint8_t row, uint8_t col) {
     action_exec(MAKE_KEYEVENT(row, col, true));
     action_exec(MAKE_KEYEVENT(row, col, false));
 }
+
+// The knob of the right-hand layout that this knob stands for: itself, or the other one in left-hand mode.
+// Everything set per knob goes through this. The turn itself keeps its direction. Also works backwards.
+static uint8_t knob_side(uint8_t w) { return is_swap_hands_on() ? w ^ 1 : w; }
 
 static uint16_t virtual_keycode(uint8_t row, uint8_t col) {
     keypos_t pos = {.row = row, .col = col};
@@ -741,6 +743,23 @@ static void cruise_task(report_mouse_t *r) {
     r->v += cruise_level > 0 ? -notch() : notch();
 }
 
+// The hand switched: a knob that was turning stands for the other one now, so both start again from rest.
+void ap_hand_changed(void) {
+    ap_cruise_stop();
+    for (uint8_t i = 0; i < 2; i++) {
+        wheel_t *w     = &wheels[i];
+        w->rest_pos    = w->position;
+        w->resting     = true;
+        w->idle        = 0;
+        w->fraction    = w->tick_acc = w->smooth_acc = w->rev_acc = 0;
+        w->last_dir    = 0;
+        w->last_kc     = KC_NO;
+        w->last_host   = AP_HC_UNUSED;
+        w->settle_ms   = WHEEL_PRESS_SETTLE_MS;
+        w->last_tick_t = timer_read32() - 1000;
+    }
+}
+
 static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
     wheel_t *wh  = &wheels[w];
     uint16_t raw = tmag5273_get_angle(wh->addr);
@@ -754,7 +773,7 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
         wh->last_dir = 0;
         return;
     }
-    bool inv = (w == 0 && ap.invert_l) || (w == 1 && ap.invert_r);
+    bool inv = knob_side(w) ? ap.invert_r : ap.invert_l;
     if (inv) delta = -delta;
 
     if (cruise_on) { // both knobs set the speed, ahead of their keys and Hold-Chords
@@ -811,7 +830,7 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
         return;
     }
     if (btn_now) {
-        uint8_t kbase  = (is_swap_hands_on() && ap_hc_mirror()) ? ((w ^ 1) * 2) : (w * 2);
+        uint8_t kbase  = knob_side(w) * 2;
         bool    has_hc = ap_hc_knob_lookup(kbase, NULL) != KC_NO ||
                          ap_hc_knob_lookup(kbase + 1, NULL) != KC_NO;
         if (!has_hc) {
@@ -846,7 +865,7 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
 
     // Positive delta = "down" key (col 1 / 3), negative = "up" key (col 0 / 2).
     uint8_t  col     = w * 2 + (delta > 0);
-    uint8_t  hc_kcol = (is_swap_hands_on() && ap_hc_mirror()) ? (col ^ 2) : col;
+    uint8_t  hc_kcol = knob_side(w) * 2 + (delta > 0);
     uint8_t  hc_host = AP_HC_UNUSED;
     uint16_t hc_kc   = ap_hc_knob_lookup(hc_kcol, &hc_host);
     bool     from_hc = hc_kc != KC_NO;
@@ -1110,8 +1129,7 @@ report_mouse_t pointing_device_task_aplus(report_mouse_t r) {
     uint32_t elapsed = timer_elapsed32(last_read);
     if (elapsed >= WHEEL_POLL_MS) {
         last_read = timer_read32();
-        wheel_task(0, &r, elapsed);
-        wheel_task(1, &r, elapsed);
+        for (uint8_t i = 0; i < 2; i++) wheel_task(knob_side(i), &r, elapsed); // the layout's left knob first, in either hand
     }
     cruise_task(&r);
     if (r.v || r.h) ap_scroll_t = timer_read32();
