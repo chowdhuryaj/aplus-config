@@ -60,6 +60,15 @@ const { chromium } = require('playwright');
     await page.locator('#keyfilter').fill('left click');
     await page.locator('#keylist button', {hasText:/^Left click$/}).first().click();
     assert.match(await card('Side-to-side wiggle').innerText(), /really send Left click/);
+    // Something gestures cannot switch off again, and a macro, which the Macros tab must show as in use.
+    await page.getByRole('button', {name:'Key for Up-down wiggle'}).click();
+    await page.locator('#keyfilter').fill('sniper toggle');
+    await page.locator('#keylist button').first().click();
+    assert.match(await card('Up-down wiggle').innerText(), /You need a button to switch it off/);
+    await page.getByRole('button', {name:'Key for Up-down wiggle', exact:true}).click();
+    await tab('Any').click();
+    await page.locator('#anyin').fill('M5');
+    await page.locator('#anyset').click();
     await page.getByRole('button', {name:'Clear the key for Side-to-side wiggle'}).click();
     assert.match(await card('Side-to-side wiggle').innerText(), /Pick key/);
     // A tap dance on a gesture counts as used.
@@ -105,8 +114,11 @@ const { chromium } = require('playwright');
     await page.reload();
     await tab('Device').click();
     await load(backup);
-    assert.match(await statusText(), /, 4 settings changed/);
+    assert.match(await statusText(), /, 5 settings changed/);
     assert.deepEqual((await value('0,171,0,1')).slice(0, 2), [0x7E, 0x40]);
+    await tab('Macros').click(); // a macro on a gesture is in use
+    await page.locator('#m-list button').nth(5).click();
+    assert.match(await page.locator('#m-bindings').innerText(), /Assigned to .*Up-down wiggle/);
     assert.deepEqual(errors, []);
     await page.close();
   }

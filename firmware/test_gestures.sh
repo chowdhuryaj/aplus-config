@@ -76,7 +76,19 @@ line='hc_held || hc_pend || hc_sub_mask || hc_out || hc_tap_kc || hc_pend_up_mas
 for term in hc_held hc_pend hc_sub_mask hc_out hc_tap_kc hc_pend_up_mask 'cb_new < AP_HOST_COUNT' cb_temp cl_lock mc_n; do
     mutant busy aplus_dynamic.c "$line" "$(echo "$line" | sed "s/^$term ||/0 ||/; s/|| $term ||/||/; s/|| $term)/)/")" "$term"
 done
-echo "Every guard was removed once, and its test failed each time"
+rule() { # detector shape rule: text to replace, replacement, label
+    replace aplus_gesture.c "$1" "$2"
+    detector "$work/mut/aplus_gesture.c" "$work/mutant"
+    must_fail "$3" "$work/mutant" shape
+}
+rule 'turn * 245 >=' 'turn * 245 >= 0 * ' 'roundness'
+rule '* 5 > wide * 2) return false;' '* 5 > wide * 2000) return false;' 'loop two over loop one'
+rule 'two * 3 < g.one * 2 ||' '0 ||' 'loops of one size'
+rule '#define BG_DOUBLE 470' '#define BG_DOUBLE 435' 'two full loops'
+rule 'if (across * 100 > along * 58) return false;' '' 'stroke angle'
+rule 'if ((g.epath - g.tpath) * 5 >' 'if (0 && (g.epath - g.tpath) * 5 >' 'straight strokes'
+rule '&& low * 5 >= high * 2' '' 'even strokes'
+echo "Every guard and shape rule was removed once, and its test failed each time"
 
 echo "== Every report and key against v23"
 firmware "$work/$V23/keyboards/ploopyco/aplus_viam/keymaps/viam" "$work/$V23/users/viam" test_gestures_trace.c "$work/trace23"

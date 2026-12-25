@@ -55,6 +55,7 @@ static void go(double dx, double dy, double ms, double bow) {
 typedef struct {
     double w, h, tilt, from, loops, ms, drift, wobble; // ms per loop
     int    dir;                                        // 1 = clockwise
+    double grow;                                       // -0.9 = spirals in to a tenth of the size
 } circle_t;
 static void circle(circle_t c) {
     double x = cx(), y = cy(), T = c.loops * c.ms, ramp = fmin(80, T / 6), a = c.from, bx = 0, by = 0;
@@ -63,6 +64,7 @@ static void circle(circle_t c) {
     for (int i = 0; i <= n; i++) {
         a += c.dir * full * fmin(1, fmin(i / ramp, (T - i) / ramp)) * (1 + 0.2 * sin(2 * M_PI * i / c.ms + p));
         double r  = 1 + c.wobble * 0.5 * (sin(2 * a + q) + sin(0.7 * a + p));
+        r *= 1 + c.grow * i / T;
         double ex = c.w / 2 * r * cos(a), ey = c.h / 2 * r * sin(a), k = c.drift * i / c.ms * c.w;
         double qx = ex * cos(c.tilt) - ey * sin(c.tilt) + k * cos(d), qy = ex * sin(c.tilt) + ey * cos(c.tilt) + k * sin(d);
         if (!i) {
@@ -274,24 +276,61 @@ static void m_eight(void) {
     int    d = sgn();
     for (int n = pick(2, 4); n--; d = -d) circle((circle_t){.w = w, .h = w * in(.6, 1), .from = in(0, 6.28), .loops = in(.8, 1.1), .ms = ms, .wobble = .05, .dir = d});
 }
+// The next ones have the shape of a gesture. Nothing but the meaning is different, so high numbers are expected.
+static void m_once_and_half(void) { around_finding(in(1.3, 1.7), in(250, 1200)); }
+static void m_compare_fast(void) { there_and_back(in(150, 1500), in(0, 6.28), 100, 260, in(0, 120), pick(1, 3)); }
+static void m_home_in(void) { // too far, back, too far: every correction only a little smaller
+    double a = in(0, 6.28), L = in(200, 900) * .6;
+    for (int n = pick(3, 6); n--;) {
+        go(L * cos(a), L * sin(a), in(90, 240), in(-.1, .1));
+        rest(in(0, 60));
+        L *= -around(.1) * in(.75, 1) * (fabs(L) < 200 ? 1.3 : 1);
+    }
+}
+static void m_window(void) { // up-down strokes as for window level, but with no button
+    double A = in(200, 900);
+    for (int n = pick(3, 8); n--; A = -A) go(in(-60, 60), A * around(.2), in(120, 300), in(-.1, .1));
+}
+static void m_arcs(void) { // the thumb swings on an arc
+    double r = in(400, 1200), sw = in(1, 2), a = in(0, 6.28);
+    for (int n = pick(2, 6); n--; sw = -sw) {
+        double x = cx(), y = cy();
+        int    ms = in(100, 280);
+        for (int i = 1; i <= ms; i++) {
+            double t = (double)i / ms, b = a + sw * t * t * (3 - 2 * t);
+            at(x + r * (cos(b) - cos(a)), y + r * (sin(b) - sin(a)));
+        }
+        a += sw;
+    }
+}
+static void m_spiral(void) { circle((circle_t){.w = in(600, 1800), .h = in(500, 1500), .from = in(0, 6.28), .loops = in(1.5, 2.5), .ms = in(270, 600), .grow = -in(.7, .98), .dir = sgn()}); }
+static void m_idle_circles(void) { around_finding(in(3, 6), in(250, 900)); }
 static const struct {
     const char *name;
     void (*make)(void);
+    double limit; // most false triggers per 1000 that the test accepts, 0 = only printed
 } mousing[] = {
-    {"long sweeps", m_sweeps},
-    {"small precise aiming", m_aim},
-    {"overshoot + correction", m_overshoot},
-    {"circle a finding once", m_once},
-    {"circle it twice, slowly", m_twice_slow},
-    {"hunting shake, side", m_hunt_side},
-    {"hunting shake, up-down", m_hunt_up},
-    {"hunting shake, diagonal", m_hunt_diag},
-    {"reading lines", m_reading},
-    {"other monitor and back", m_monitors},
-    {"between two spots", m_compare},
-    {"one quick out and back", m_flick_once},
-    {"aimless scribble", m_scribble},
-    {"figure of eight", m_eight},
+    {"long sweeps", m_sweeps, .5},
+    {"small precise aiming", m_aim, .5},
+    {"overshoot + correction", m_overshoot, .5},
+    {"circle a finding once", m_once, 2},
+    {"circle it twice, slowly", m_twice_slow, 1},
+    {"hunting shake, side", m_hunt_side, 0},
+    {"hunting shake, up-down", m_hunt_up, 0},
+    {"hunting shake, diagonal", m_hunt_diag, .5},
+    {"reading lines", m_reading, 2},
+    {"other monitor and back", m_monitors, 1},
+    {"between two spots", m_compare, 30},
+    {"one quick out and back", m_flick_once, .5},
+    {"aimless scribble", m_scribble, 0},
+    {"figure of eight", m_eight, 1},
+    {"spiral in on a target", m_spiral, 60},
+    {"circle it 1.3-1.7 times", m_once_and_half, 20},
+    {"two spots, no pauses", m_compare_fast, 0},
+    {"homing in, back and forth", m_home_in, 0},
+    {"up-down strokes", m_window, 0},
+    {"thumb swings on an arc", m_arcs, 0},
+    {"idle circling, 3-6 loops", m_idle_circles, 0},
 };
 
 /* ---- one tidy example of each gesture ---- */
@@ -341,7 +380,31 @@ static void guards(const char *only) {
     dpi = 800, every = 1, tremor = 2;
 }
 
-static void one_loop_never(void) { // up to 1 1/2 loops, any size, speed and shape
+// Shapes that are close and must not count. Each one is the only test of its own rule in the detector.
+static void near_misses(void) {
+    tremor = 0;
+    for (int d = 0; d < 5; d++) for (int r = 0; r < 3; r++) { // ms 1, 2, 8
+        dpi   = dpis[d];
+        every = rates[r];
+#define NOTHING(...) do { start(); __VA_ARGS__; rest(400); play(); assert(!total); } while (0)
+        for (int dir = -1; dir <= 1; dir += 2) {
+            NOTHING(circle((circle_t){.w = 700, .h = 700, .loops = 1.75, .ms = 400, .dir = dir}));
+            start(); // a sliver: may be a wiggle, never a circle
+            circle((circle_t){.w = 1000, .h = 150, .loops = 2.2, .ms = 600, .dir = dir});
+            rest(400);
+            play();
+            assert(!got[BG_CW] && !got[BG_CCW]);
+            NOTHING(circle((circle_t){.w = 1200, .h = 1200, .loops = 2.2, .ms = 400, .grow = -.9, .dir = dir}));   // spiral
+            NOTHING(circle((circle_t){.w = 500, .h = 500, .loops = 2.2, .ms = 400, .drift = .9, .dir = dir}));     // coils along
+        }
+        NOTHING(for (int i = 0; i < 6; i++) go(i & 1 ? -400 : 400, i & 1 ? -400 : 400, 110, 0));                   // diagonal
+        NOTHING(for (int i = 0; i < 6; i++) go(i & 1 ? -500 : 500, 0, 150, i & 1 ? .6 : -.6));                     // bowed like half circles
+        NOTHING(for (int i = 0; i < 6; i++) go((double[]){500, -500, 170, -170, 500, -500}[i], 0, 110, 0));        // uneven
+    }
+    dpi = 800, every = 1, tremor = 2;
+}
+
+static void one_loop_never(void) { // up to 1 1/2 loops on their own, any size, speed and shape
     for (int i = 0; i < 20000; i++) {
         any_setup();
         scroll_on = i & 1;
@@ -393,6 +456,28 @@ static void circle_scroll(void) {
            "  two loops, then stops: the action %.1f%%\n  leaves in a straight line: ordinary mousing again %.1f%%\n",
            n, 100. * scrolls / n, 100. * signs / n, 100 * least, 100 * most, 100. * action / n, 100. * left / n);
     dpi = 800, every = 1, tremor = 0;
+    // The ball never quite rests after circling: the pointer must come back within 0.7 s anyway.
+    for (int A = 9; A <= 19; A += 2) for (int hz = 4; hz <= 12; hz += 4) {
+        start();
+        circle((circle_t){.w = 500, .h = 500, .loops = 4, .ms = 400, .dir = 1});
+        double x = cx(), y = cy();
+        for (int i = 0; i < 700; i++) at(x + A * sin(2 * M_PI * hz * i / 1000), y);
+        play();
+        assert(scrolled && !bg_scrolling());
+    }
+    // Circling back during the wait after loop two is not going on: the action, and no scrolling.
+    start();
+    circle((circle_t){.w = 500, .h = 500, .loops = 2, .ms = 400, .dir = 1});
+    circle((circle_t){.w = 500, .h = 500, .loops = 1, .ms = 400, .dir = -1});
+    play();
+    assert(total == 1 && got[BG_CW] && !scrolled);
+    // Creeping on, too slow to scroll and too fast to be a stop: decided within 600 ms.
+    start();
+    circle((circle_t){.w = 500, .h = 500, .loops = 2, .ms = 400, .dir = 1});
+    int stop = len;
+    circle((circle_t){.w = 500, .h = 500, .loops = .2, .ms = 5000, .dir = 1});
+    play();
+    assert(total == 1 && got[BG_CW] && !scrolled && fired_ms - stop < 650);
     int ms[3];
     for (int k = 0; k < 3; k++) {
         scroll_on = k == 1;
@@ -407,10 +492,14 @@ static void circle_scroll(void) {
 
 int main(int argc, char **argv) {
     guards(argc > 1 ? argv[1] : NULL);
-    if (argc > 1) return 0;
+    if (argc > 1) {
+        if (!strcmp(argv[1], "shape")) near_misses();
+        return 0;
+    }
     seed = 20261225;
+    near_misses();
     one_loop_never();
-    puts("Guards hold at every DPI and report interval. One circle never fires (20000 runs, up to 1.5 loops).\n");
+    puts("Guards hold at every DPI and report interval. A circle of up to 1.5 loops with a pause before and after never fired (20000 runs).\n");
 
     int    n = 4000;
     double worst = 100;
@@ -455,7 +544,7 @@ int main(int argc, char **argv) {
             hits += got[BG_CW] + got[BG_CCW];
         }
         printf("  %.1f loops: %.2f\n", 1 + k * .1, hits / 20.);
-        assert(k > 1 || !hits); // one loop, a bit over included: never
+        assert(k > 2 || !hits); // one loop, a bit over included: never
     }
     static const struct {
         const char *name;
@@ -488,7 +577,7 @@ int main(int argc, char **argv) {
 
     int    runs = 20000;
     double sum[BG_COUNT] = {0};
-    printf("\nFalse triggers per 1000 runs of ordinary mousing (%d runs each)\n  %-25s", runs, "");
+    printf("\nFalse triggers per 1000 runs of ordinary mousing (%d runs each. From hunting shake and from 1.3-1.7 times on,\nthe movement has the shape of a gesture)\n  %-25s", runs, "");
     for (int w = 0; w < BG_COUNT; w++) printf("%7s", cols[w]);
     puts("    any");
     for (unsigned k = 0; k < sizeof mousing / sizeof *mousing; k++) {
@@ -508,6 +597,7 @@ int main(int argc, char **argv) {
             sum[w] += 1000. * c[w] / runs;
         }
         printf("%7.1f\n", 1000. * any / runs);
+        assert(!mousing[k].limit || 1000. * any / runs <= mousing[k].limit);
     }
     printf("  %-25s", "sum");
     for (int w = 0; w < BG_COUNT; w++) printf("%7.1f", sum[w]);

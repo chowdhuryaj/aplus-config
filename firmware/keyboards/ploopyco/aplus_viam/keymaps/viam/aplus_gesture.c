@@ -48,6 +48,7 @@
 #define BG_CUSP 112        // a sharper corner than this is a reversal, not circling
 #define BG_ROUND 55        // percent: area against that of a true circle with the same path. A 3.5:1 oval is 57
 #define BG_HOLD_MS 600     // longest wait after loop two
+#define BG_FLOW_MS 400     // scrolling ends unless an eighth of a turn is done in this time, so the pointer cannot stay frozen
 
 enum { MOVING, READY, TRY, HOLD, SCROLL }; // MOVING = ordinary mousing, waiting for a pause
 
@@ -55,6 +56,7 @@ static struct {
     uint8_t  state;
     uint8_t  found; // HOLD: the double circle to fire if circling stops
     uint32_t start, fired, at; // try began, last gesture, last real movement
+    uint32_t mark_at;          // time of the last 1/8 turn
     bool     cooling;
     int32_t  fx, fy;   // conversion remainders
     int32_t  x, y;     // mil from where the try started
@@ -66,6 +68,7 @@ static struct {
     uint8_t  dir;      // direction of the last sample
     int16_t  turn, peak, mark_turn, scroll_turn;
     int32_t  area2, mark_path, loop; // twice the enclosed area; path at the last 1/8 turn; path of one loop
+    int32_t  one;              // path of loop one
     int32_t  x0, x1, y0, y1;
     uint8_t  marks;             // eighths of a turn done
     int16_t  mx[16], my[16];    // where each one was reached
@@ -137,6 +140,9 @@ static bool is_double_circle(uint32_t now) {
     if (now - g.start > BG_LIMIT_MS || !fast_enough(g.path, now - g.start)) return false;
     g.loop = g.path * 256 / turn;
     if (norm(g.x, g.y) * 5 > g.loop * 2) return false; // two loops end near where they began
+    // Both loops are about the same size. Homing in on a target spirals.
+    int32_t two = (g.path - g.one) * 256 / (turn - 256);
+    if (two * 3 < g.one * 2 || g.one * 3 < two * 2) return false;
     // Loop two runs over loop one. A turn into or out of a single loop adds to the total but lies elsewhere.
     int32_t wide = max32(g.x1 - g.x0, g.y1 - g.y0);
     for (uint8_t k = 1; k + 8 <= g.marks; k++) {
@@ -212,10 +218,11 @@ static uint8_t stopped(void) {
 }
 
 // Has the path gone on without turning? A straight run is not circling. Ovals have flat sides, so allow 3/8 of a loop.
-static bool straight(int32_t loop) {
+static bool straight(int32_t loop, uint32_t now) {
     if (abs(g.turn - g.mark_turn) >= 32) {
         g.mark_turn = g.turn;
         g.mark_path = g.path;
+        g.mark_at   = now;
     }
     return g.path - g.mark_path > loop * 3 / 8 + 60;
 }
@@ -235,13 +242,14 @@ static uint8_t sample(uint32_t now, bool scroll) {
         g.sy = g.y;
         if (!cusp) g.turn += d;
         if (g.state == SCROLL && !cusp) g.scroll_turn += d;
-        bool away = straight(g.loop);
+        bool away = straight(g.loop, now);
         if (g.state == HOLD) {
             if (abs(g.turn) > g.peak) g.peak = abs(g.turn);
             if (away || cusp || abs(g.turn) < g.peak - BG_BACK) return fire(g.found, MOVING, now);
             if (abs(g.turn) >= BG_SCROLL) {
                 g.state       = SCROLL;
                 g.scroll_turn = 0;
+                g.mark_at     = now;
             }
         } else if (away) {
             fire(BG_NONE, MOVING, now); // cool down as after a gesture
@@ -261,8 +269,9 @@ static uint8_t sample(uint32_t now, bool scroll) {
         for (; g.marks < 16 && g.peak >= (g.marks + 1) * 32; g.marks++) {
             g.mx[g.marks] = g.x;
             g.my[g.marks] = g.y;
+            if (g.marks == 7) g.one = g.path;
         }
-        bool away = straight(g.peak ? g.path * 256 / g.peak : BG_FAR_MIL) && g.peak >= 128;
+        bool away = straight(g.peak ? g.path * 256 / g.peak : BG_FAR_MIL, now) && g.peak >= 128;
         if (cusp || away || abs(g.turn) < g.peak - BG_BACK) g.no_circle = true;
         else if (is_double_circle(now)) {
             uint8_t what = g.turn > 0 ? BG_CW : BG_CCW;
@@ -307,6 +316,7 @@ uint8_t bg_feed(int16_t dx, int16_t dy, uint16_t dpi, uint32_t now, bool scroll)
             return what == BG_NONE ? what : fire(what, MOVING, now);
         }
         if (g.state == HOLD && now - g.start >= BG_HOLD_MS) return fire(g.found, MOVING, now);
+        if (g.state == SCROLL && now - g.mark_at >= BG_FLOW_MS) return fire(BG_NONE, MOVING, now);
         int32_t step = max32(BG_STEP_MIL, 3000 / dpi);
         if (abs(g.x - g.sx) >= step || abs(g.y - g.sy) >= step) {
             uint8_t what = sample(now, scroll);

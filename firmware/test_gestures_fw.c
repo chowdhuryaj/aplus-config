@@ -130,6 +130,7 @@ static void practice(void){
     tick(7000); memset(d,0,sizeof d);
     assert(gesture_via(174,d,false) && d[16]==BG_CW && be32(d+21)>=7 && be32(d+21)<=9 && be32(d+17)>20);
     for(int g=0;g<BG_COUNT;g++) assert(d[2*g]==0 && d[2*g+1]==want[g]);
+    gest_n[BG_CW]=65535; draw(BG_CW); tick(400); assert(gest_n[BG_CW]==65535); // stops, does not start over
     // A replug: still practice mode, counts start again.
     gest=(ap_gesture_t){0}; memset(gest_n,9,sizeof gest_n); gesture_load(); assert(gest.practice==1 && gest.on==0x0F && !gest_n[3]);
     draw(BG_CW); assert(!other); gesture_via(174,d,false); assert(d[1]==1);
@@ -167,6 +168,8 @@ static void circle_scroll(void){
     clear(); from_rest(); circles(4,1,400); assert(sv); s=sv; x=px; down(KL); up(KL); circles(2.3,1,400); assert(sv==s && labs(px-x)>50 && !keys_sent()); clear();
     // Or while it is still undecided.
     from_rest(); circles(1.95,1,400); down(KL); up(KL); tick(300); assert(!keys_sent() && !sv); clear();
+    // Faster than the Mac pace allows: the surplus is dropped, so turning back scrolls back at once.
+    ap.mac_scroll_pace=120; from_rest(); circles(6,1,250); s=sv; assert(s<0 && s>-16); circles(.4,-1,400); assert(sv>s); ap.mac_scroll_pace=20; tick(300); clear();
     // Reversing scrolls back.
     from_rest(); circles(4,1,400); s=sv; circles(2,-1,400); assert(sv>s+10); clear();
     assign(BG_CW,false,4); draw(BG_CW); assert(!keys_sent()); clear(); from_rest(); circles(4,1,400); assert(sv); // scrolling needs no action
