@@ -15,6 +15,15 @@ assert.equal(v.rightClickOnRelease(19, 0x5703), false);
 for (const code of [0xD1, 0xD6, 0x5700]) assert.equal(v.workstationDrag(18, code), false);
 assert.equal(v.workstationDrag(18, 0x5704, (_, f) => f === 'hold' ? 4 : 0xD4), false);
 
+// The editor also reserves left click. Keep firmware drag behavior separate.
+for (const code of [0xD1, 0xD2, 0xD3, 0xD4, 0xD5]) {
+  assert.equal(v.heldMouseButton(code), code);
+  assert.equal(v.heldMouseButton(0x5703, (i, f) => i === 2 && f === 'tap' ? code : 0), code);
+  assert.equal(v.heldMouseButton(0x5701, (_, f) => f === 'hold' ? code : 4), code);
+}
+assert.equal(v.heldMouseButton(0x5701, (_, f) => f === 'hold' ? 4 : 0xD1), 0);
+for (const code of [0xD0, 0xD6, 0x5700, undefined]) assert.equal(v.heldMouseButton(code), 0);
+
 const def = JSON.parse(await fs.readFile(new URL('./firmware/aplus-viam.json', import.meta.url), 'utf8'));
 const html = await fs.readFile(new URL('./index.html', import.meta.url), 'utf8');
 const keymapC = await fs.readFile(new URL('./firmware/keyboards/ploopyco/aplus_viam/keymaps/viam/keymap.c', import.meta.url), 'utf8');

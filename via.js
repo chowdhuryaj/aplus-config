@@ -119,12 +119,15 @@ export const COMBO_COUNT = 28; // every pair of the 8 buttons
 export const HC_COUNT = 128, HOST_COUNT = 8, COLOUR_COUNT = 8, HC_UNUSED = 255;
 // Direct RMB waits for release or motion. A Tap Dance still owns its own timing.
 export const rightClickOnRelease = (version, code) => version >= 19 && code === 0xD2;
-// Match remember_drag_host in aplus_dynamic.c, including a dance's hold fallback.
-export function workstationDrag(version, code, readDance) {
-  if (!(version >= 18)) return false;
+// Resolve a dance like remember_drag_host. The editor reserves all five mouse
+// buttons for clicks, but firmware drag handling only applies to buttons 2–5.
+export function heldMouseButton(code, readDance) {
   const i = tdIndex(code);
   if (i >= 0) code = readDance(i, 'hold') || readDance(i, 'tap');
-  return code >= 0xD2 && code <= 0xD5;
+  return code >= 0xD1 && code <= 0xD5 ? code : 0;
+}
+export function workstationDrag(version, code, readDance) {
+  return version >= 18 && heldMouseButton(code, readDance) >= 0xD2;
 }
 export const HC_MODES = [
   { id: 1, name: 'Smart', label: 'Smart (Move-Unblock)', tip: 'Buffers click briefly; unblocks on ball roll (staying armed for mid-drag chords) or skips click if a chord fires.' },

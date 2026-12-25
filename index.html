@@ -1047,6 +1047,13 @@ const chordPills = (hold, sub, mask = 0) => [
 const hcHostRaw = c => vals.get(`id_ap_hc_host${c}`) ?? (c === 0 ? 1 : 2);
 const hcRightClick = c => v.rightClickOnRelease(vals.get('id_ap_version'), data?.keymap?.[0]?.[bitCol(c)]);
 const hcDrag = c => v.workstationDrag(vals.get('id_ap_version'), data?.keymap?.[0]?.[bitCol(c)], tdVal);
+const hcMouse = hold => v.heldMouseButton(data?.keymap?.[0]?.[bitCol(hold)], tdVal);
+const blockedBall = (hold, mask) => ballBitIdx(mask) >= 0 && !!hcMouse(hold);
+const ballReason = hold => `Ball gestures are disabled because ${bitName(hold)} is mapped to ${v.labelOf(hcMouse(hold))}. Assign a non-mouse action to enable them.`;
+function checkHcTarget(i) {
+  const hold = hcHoldBtn(i);
+  if (blockedBall(hold, hcTrigs(i))) throw new Error(ballReason(hold));
+}
 const hcHostCfg = c => hcDrag(c) ? { mode: hcRightClick(c) ? 2 : 0, liveRelease: false, ballAction: 0 } : v.unpackHostCfg(hcHostRaw(c));
 const hcUsed = i => hc(i, 'hold') < 8 || hc(i, 'triggers') || hc(i, 'out');
 const hcValid = i => hc(i, 'hold') < 8 && hc(i, 'triggers') && hc(i, 'out') > 1;
@@ -1069,6 +1076,7 @@ const hcTarget = i => {
     kind: 'hc', idx: i, label: desc, subLabel: desc, detail: desc, infoPrefix: desc,
     code: vals.get(`id_ap_hc${i}_out`) || 0, canTd: true, isDraft: hcDraft?.i === i,
     setCode: async c => {
+      checkHcTarget(i);
       let hold = hcHoldBtn(i), sub = hcSubMask(i), trigs = hcTrigs(i);
       if (c > 1 && !hcValid(i)) refuseComboPair(hold, sub || trigs & 0xFF);
       if (hcDraft?.i === i) {
@@ -1267,18 +1275,16 @@ function drawLiveMap() {
   }
   card(null, new Map(), ['Cursor'], data.custom ? [] : ['Stock firmware · knob turns are not in the keymap.']);
   if (isV10()) for (const col of physBtnSeq()) {
-    const hold = bitCol(col), actions = new Map(), notes = [], inactive = [];
+    const hold = bitCol(col), actions = new Map(), notes = [];
     const cfg = hcHostCfg(hold), scroll = cfg.mode === 2 && cfg.ballAction === 1;
     for (const i of slots(hcSlotLimit())) {
       if (!hcValid(i) || hc(i,'hold') !== hold) continue;
       const sub = isV14() ? hc(i,'sub') : 0, mask = hc(i,'triggers'), out = hc(i,'out');
-      const dormant = ballBitIdx(mask) >= 0 && hcDrag(hold);
+      if (blockedBall(hold, mask)) continue;
       const path = sub ? 'Hold ' + btnList(sub) + ' → ' : '';
-      if (dormant) inactive.push(path + v.HC_BALL_DIRS[ballBitIdx(mask)].arrow + ' ' + label(out));
-      else if (sub || (mask & (mask - 1))) notes.push(path + hcTrigText(mask) + ' → ' + label(out));
+      if (sub || (mask & (mask - 1))) notes.push(path + hcTrigText(mask) + ' → ' + label(out));
       else actions.set(mask, out);
     }
-    if (inactive.length) notes.push('Ball off during drag · ' + inactive.join(' · '));
     if (!actions.size && !notes.length && !scroll) continue;
     const ball = v.HC_BALL_DIRS.filter(d => actions.has(d.mask)).map(d => d.arrow + ' ' + label(actions.get(d.mask)));
     card(hold, actions, ball.length ? ball : [hcDrag(hold) ? 'Drag' : scroll ? 'Drag scroll' : 'Cursor'], notes);
@@ -1329,6 +1335,10 @@ mapToggle.onclick = () => {
 };
 
 function draw() {
+  // A hand-mode refresh can change the host under an open gesture picker.
+  if (editTarget?.kind === 'hc' && blockedBall(hcHoldBtn(editTarget.i), hcTrigs(editTarget.i))) {
+    hcDraft = null; editTarget = null; tdSlot = null; hcSaved = null; page = 'Hold-Chords';
+  }
   drawLiveMap();
   const macroPage = page === 'Macros';
   $('main').classList.toggle('macro-page', macroPage);
@@ -1350,11 +1360,11 @@ function draw() {
   const holdBit = hcEd != null ? hcHoldBtn(hcEd) : aimed ? hcHoldBtn(aimed.i) : isHcMode ? hcHost : -1;
   const subMask = hcEd != null ? hcSubMask(hcEd) : aimed ? hcSubMask(aimed.i) : isHcMode ? hcSub : 0;
   const showDragBadge = isHcMode && hcSub === 0 && hcEd == null && hcHostCfg(hcHost).mode === 2 && hcHostCfg(hcHost).ballAction === 1 && !hcHasBallIn(hcHost, 0);
-  const showCompass = isV15() && !hcDrag(holdBit) && ((isHcMode && hcEd == null) || (aimed && ballBitIdx(highlightMask) >= 0));
+  const showCompass = isV15() && !hcMouse(holdBit) && ((isHcMode && hcEd == null) || (aimed && ballBitIdx(highlightMask) >= 0));
 
   $('#handnote').classList.toggle('hidden', !lh());
   const chordHint = aimed ? ['Editing ', ...chordPills(holdBit, subMask, highlightMask)]
-    : isHcMode && hcEd == null ? [...chordPills(hcHost, hcSub), ' then click what to press, turn or roll.'] : null;
+    : isHcMode && hcEd == null ? [...chordPills(hcHost, hcSub), showCompass ? ' then click what to press, turn or roll.' : ' then click what to press or turn.'] : null;
   const hintText = hcEd != null ? 'Select one or more triggers. Dashed outlines mark held buttons.'
     : '';
   const dh = $('#diaghint');
@@ -1715,6 +1725,7 @@ function hcBtnSeq(hold, sub) {
 }
 
 function hcSelectTrigger(hold, sub, mask, saved = null) {
+  if (blockedBall(hold, mask)) { status(ballReason(hold), true); return false; }
   hcSaved = saved;
   const existing = hcFindSlot(hold, sub, mask);
   if (existing >= 0) {
@@ -2278,6 +2289,7 @@ function drawHcSeqStrip(tgt) {
   const bd = ballBitIdx(trig), kb = knobBitIdx(trig);
   let items = [], curIdx = -1;
   if (bd >= 0) {
+    if (hcMouse(hold)) return '';
     items = v.HC_BALL_DIRS.map(d => {
       const existing = hcFindSlot(hold, sub, d.mask);
       const has = existing >= 0 && hc(existing, 'out') > 1;
@@ -2383,6 +2395,7 @@ function aimAt(tgt) {
 }
 const activateTdSlotFor = guard(async (tgt, field) => {
   if (!dev) return status('Connect the A+ first.', true);
+  if (tgt.kind === 'hc') checkHcTarget(tgt.idx);
   let ti = tdIdx(tgt.code);
   if (ti < 0 && field === 'tap') {
     tdSlot = null; aimAt(tgt); draw();
@@ -2457,6 +2470,7 @@ function drawHcMappings() {
     for (const i of slots(hcSlotLimit())) {
       if (hc(i, 'hold') !== hold || !hcValid(i)) continue;
       const sub = hcSubMask(i), mask = hcTrigs(i), out = hc(i, 'out'), ti = tdIdx(out);
+      if (blockedBall(hold, mask)) continue;
       const head = `${hcPathText(hold, sub)} + ${hcTrigText(mask)}`;
       mapping(hold, sub, mask, `${head} → ${hcOutTip(out)}`,
         el('span', {}, el('b', { textContent: head }), ' → ',
@@ -3099,7 +3113,7 @@ function drawHoldChords(mappings = false) {
     const c = lh() ? v.mirrorCol(phys) : phys, b = bitCol(c);
     const cnt = slots(limit).filter(i => (hcUsed(i) && hc(i, 'hold') === b) || hcOpen.get(i)?.hold === b).length;
     const cfg = hcHostCfg(b), modeObj = v.HC_MODES.find(m => m.id === cfg.mode) || v.HC_MODES[0];
-    const ballTag = hcDrag(b) ? ' · Drag' : hcHasBallIn(b, 0) ? ' · Gestures' : cfg.mode === 2 && cfg.ballAction === 1 ? ' · Scroll' : '';
+    const ballTag = hcDrag(b) ? ' · Drag' : !hcMouse(b) && hcHasBallIn(b, 0) ? ' · Gestures' : cfg.mode === 2 && cfg.ballAction === 1 ? ' · Scroll' : '';
     const baseLbl = keyText(b, 0) || '—';
     return el('button', { type: 'button', className: 'hc-host' + (b === hcHost ? ' on' : '') + (cnt || ballTag ? ' has' : ''),
       ...hovers(1 << b),
@@ -3189,6 +3203,17 @@ function drawHoldChords(mappings = false) {
     return { pk, k, kMask, i: slots(limit).find(n => hcUsed(n) && hc(n, 'hold') === hcHost && hcSubMask(n) === hcSub && hc(n, 'triggers') === kMask) ?? -1 };
   });
   const knobFirstIds = new Set(knobSlots.map(s => s.i).filter(i => i >= 0));
+  // List every stored gesture on a reserved host, including nested and duplicate
+  // slots. Only explicit removal may write to these slots.
+  const reserved = isV15() && !!hcMouse(hcHost);
+  const stored = reserved ? slots(limit).filter(i => hc(i, 'hold') === hcHost && ballBitIdx(hc(i, 'triggers')) >= 0) : [];
+  const ballNotice = reserved ? el('div', { className: 'hc-panel' },
+    el('strong', { textContent: ballReason(hcHost) }),
+    stored.length ? mutedText(hcDrag(hcHost) ? 'Firmware ignores these saved gestures.' :
+      'Saved gestures can still fire on this firmware. Remove them to stop them.') : '',
+    ...stored.map(i => el('div', { className: 'row' },
+      el('span', { textContent: `${chordName(i)} → ${hc(i, 'out') ? hcOutText(hc(i, 'out')) : 'Unassigned'}` }),
+      el('button', { className: 'danger small', textContent: 'Remove', ariaLabel: `Remove ${chordName(i)}`, onclick: () => deleteHc(i) })))) : '';
   const hasAnyBall = isV15() && hcHasBallIn(hcHost, hcSub);
   const ballSlots = isV15() ? v.HC_BALL_DIRS.map(d => ({
     ...d,
@@ -3197,7 +3222,7 @@ function drawHoldChords(mappings = false) {
   const ballFirstIds = new Set(ballSlots.map(s => s.i).filter(i => i >= 0));
   const btnChords = slots(limit).filter(i => {
     if (hcOpen.has(i)) { const o = hcOpen.get(i); return o.hold === hcHost && (o.sub || 0) === hcSub; }
-    return hcUsed(i) && hc(i, 'hold') === hcHost && hcSubMask(i) === hcSub && !knobFirstIds.has(i) && !btnFirstIds.has(i) && !ballFirstIds.has(i);
+    return hcUsed(i) && hc(i, 'hold') === hcHost && hcSubMask(i) === hcSub && !blockedBall(hcHost, hc(i, 'triggers')) && !knobFirstIds.has(i) && !btnFirstIds.has(i) && !ballFirstIds.has(i);
   });
   const btnHead = el('div', { className: 'row', style: 'justify-content:space-between' },
     el('h3', { textContent: `2. Button chords while ${holdPhrase}` }),
@@ -3213,6 +3238,7 @@ function drawHoldChords(mappings = false) {
     el('h3', { textContent: '1. Select Hold Button & Mode' }),
     hostStrip,
     hostCard,
+    ballNotice,
     breadBar,
     dualRoleNote,
     btnHead,
@@ -3220,7 +3246,7 @@ function drawHoldChords(mappings = false) {
     ...btnChords.map(hcCard),
     el('h3', { textContent: `3. Knob chords while ${holdPhrase}` }),
     el('div', { className: 'hc-knobs' }, ...knobSlots.map(hcKnobTile)),
-    ...(isV15() && !hcDrag(hcHost) ? [
+    ...(isV15() && !reserved ? [
       el('div', { className: 'row', style: 'justify-content:space-between;margin-top:4px' },
         el('h3', { textContent: `4. Ball gestures while ${holdPhrase}` }),
         el('div', { className: 'hc-seg', role: 'group', ariaLabel: 'Ball gesture repeat mode' },
@@ -3249,6 +3275,7 @@ const newHcBtn = guard(async () => {
 });
 
 const hcQuickPick = guard(async mask => {
+  if (blockedBall(hcHost, mask)) return status(ballReason(hcHost), true);
   if (!dev) return status('Connect the A+ first.', true);
   const i = hcNextFree();
   if (i < 0) return status(`All ${hcSlotLimit()} Hold-Chord slots are in use.`, true);
@@ -3357,6 +3384,7 @@ const assign = guard(async (code, usedMods = false) => {
     return status(`Saved: ${label} = ${v.labelOf(code)}`);
   }
 
+  if (editTarget?.kind === 'hc') checkHcTarget(editTarget.i);
   // 2. Tap Dance Inline Bar (advances tap -> hold -> dtap -> taphold without wrapping)
   const tgt = currentTarget(), ti = data?.custom && def?.menus && tgt.canTd ? tdIdx(tgt.code) : -1;
   if (ti >= 0) {

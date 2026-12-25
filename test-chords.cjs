@@ -32,8 +32,17 @@ const { chromium } = require('playwright');
 
     await tab('Keys').click();
     const normal = await board(2);
+    // All five mouse hosts reserve ball movement, including inside a nested path.
+    const host = name => page.locator('.hc-host').getByText(name, {exact:true}).click();
+    const compass = page.locator('.ball-dir');
     await tab('Hold-Chords').click();
-    await page.locator('.hc-host', {hasText:'Bottom left'}).click();
+    for (const name of ['Bottom left', 'Top left outer', 'Top left', 'Top right outer', 'Bottom right']) {
+      await host(name);
+      assert.equal(await compass.count(), 0);
+      assert.equal(await page.locator('#hcbox [data-trig="4096"]').count(), 0);
+      assert.match(await page.locator('#hcbox').innerText(), /Ball gestures are disabled because/);
+    }
+    await host('Bottom left');
     await btn(1).click();
     assert.deepEqual(await tabs(), ['Hold-Chords']);
     assert.match(await banner(), /Hold Bottom left \+ Press Top left outer → pick a key/);
@@ -54,9 +63,8 @@ const { chromium } = require('playwright');
     assert.match(await banner(), /Hold Bottom left \+ Press Top right →/);
     await page.locator('.btn.vk').first().click();
     assert.match(await banner(), /Hold Bottom left \+ Turn Knob L ↑/);
-    await page.locator('.ball-dir[data-bd="0"]').click();
-    assert.match(await banner(), /Hold Bottom left \+ Roll Ball/);
-    assert.match(await hint(), /Editing Hold Bottom left \+ Roll/);
+    assert.equal(await page.locator('.ball-dir').count(), 0);
+    assert.doesNotMatch(await hint(), /Roll/);
 
     // Any keeps the chord. Escape and Back return to the same hold button.
     await tab('Any').click();
@@ -78,6 +86,7 @@ const { chromium } = require('playwright');
     await page.locator('.hc-btile', {hasText:'Top right outer'}).getByRole('button', {name:/↳/}).click();
     await btn(1).click();
     assert.match(await banner(), /Hold Bottom left → Hold Top right outer \+ Press Top left outer →/);
+    assert.equal(await compass.count(), 0);
     await key('C');
     assert.match(await hint(), /Hold Bottom left → Hold Top right outer/);
 
@@ -170,6 +179,67 @@ const { chromium } = require('playwright');
       await page.locator('#hc-mappings-tab').click();
       assert.equal(await page.getByRole('button', {name:'Reset counts'}).count(), 0);
       assert.equal(await page.locator('#hc-combos-tab').isVisible(), false);
+    }
+    if (!old && width === 1240) {
+      // Set a gesture on a non-mouse host, then remap it without losing the slot.
+      await page.reload();
+      await tab('Hold-Chords').click();
+      await host('Knob left');
+      await page.locator('.ball-dir[data-bd="0"]').click();
+      assert.match(await banner(), /Hold Knob left \+ Roll Ball/);
+      await page.locator('#tdbar .chip input').check({force:true});
+      await key('Z');
+      assert.match(await banner(), /Roll Ball ↓/);
+      await tab('Keys').click();
+      const remap = async (query, label) => {
+        await btn(6).click();
+        await page.locator('#keyfilter').fill(query);
+        await key(label);
+        await tab('Hold-Chords').click();
+        await host('Knob left');
+      };
+      await remap('left click', 'Left click');
+      const remove = page.getByRole('button', {name:/Remove Hold Knob left .* Ball ↑/});
+      await remove.waitFor();
+      assert.equal(await compass.count(), 0);
+      assert.match(await page.locator('#hcbox').innerText(), /can still fire/);
+      const scroll = page.getByLabel('Ball action while held');
+      await scroll.selectOption('1');
+      await page.click('#map-toggle');
+      assert.doesNotMatch(await page.locator('#live-map').innerText(), /↑ Z|Ball off/);
+      assert.match(await page.locator('#live-map .map-ball').last().innerText(), /Drag scroll/);
+      await page.click('#map-toggle');
+      await tab('Keys').click();
+      await remap('mute', 'Mute');
+      assert.equal(await compass.count(), 4);
+      assert.match(await page.locator('#hcbox [data-trig="4096"]').innerText(), /→ Z/);
+      await tab('Keys').click();
+      await remap('right click', 'Right click');
+      assert.match(await page.locator('#hcbox').innerText(), /Firmware ignores/);
+      await remove.click();
+      await remove.waitFor({state:'detached'});
+      await tab('Keys').click();
+      await remap('left click', 'Left click');
+      assert.equal(await scroll.inputValue(), '1');
+      assert.equal(await remove.count(), 0);
+
+      // A dance's explicit hold wins. Clearing it falls back to the left-click tap.
+      const danceHold = page.locator('#tdbar .tdslot').nth(1);
+      await tab('Keys').click();
+      await btn(6).click();
+      await danceHold.click();
+      await page.locator('#keyfilter').fill('mute');
+      await key('Mute');
+      await tab('Hold-Chords').click();
+      await host('Knob left');
+      assert.equal(await compass.count(), 4);
+      await tab('Keys').click();
+      await btn(6).click();
+      await danceHold.locator('.x').click();
+      await tab('Hold-Chords').click();
+      await host('Knob left');
+      assert.equal(await compass.count(), 0);
+      assert.match(await page.locator('#hcbox').innerText(), /mapped to Left click/);
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `overflow at ${width}`);
     assert.deepEqual(errors, []);
