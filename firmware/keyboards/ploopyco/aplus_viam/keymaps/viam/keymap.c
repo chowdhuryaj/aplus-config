@@ -1,4 +1,4 @@
-/* Ploopy A+ v23: Click Lock, cruise scroll, chord counter, 1 flat layer, 128 Nested Hold-Chords (incl. push-and-turn knobs, 4-way ball gestures with movement-rate repeat curve, and Deferred drag),
+/* Ploopy A+ v24: free-ball gestures, Click Lock, cruise scroll, chord counter, 1 flat layer, 128 Nested Hold-Chords (incl. push-and-turn knobs, 4-way ball gestures with movement-rate repeat curve, and Deferred drag),
  * 16 Tap Dances, TD(0) drag scroll, cross-platform knob scrolling, left-hand mirror, and 8 LED colours.
  * Combos of two buttons, double and triple click keys (v22).
  * Copyright 2023 Colin Lam (Ploopy Corporation), 2025 Plodah, 2026 AJ.
@@ -105,6 +105,8 @@ static void blink(uint8_t times) {
 
 #include "aplus_dynamic.h"
 #include "aplus_motion.h"
+#include "aplus_gesture.h"
+#include "eeprom.h"
 _Static_assert((uint16_t)AP_CLICK_LOCK == (uint16_t)AP_SCROLL_MODE + 1, "AP_CLICK_LOCK overlaps another key");
 _Static_assert(APLUS_DYN_OFFSET + sizeof(ap_dyn_t) <= AP_MOTION_OFFSET, "profile overlap");
 
@@ -189,9 +191,13 @@ enum {
     id_ap_hc_ball_speed_high,
     id_ap_hc_ball_rate_curve,
     id_ap_host_os = 166,     // 162-165: motion (aplus_motion.c)
-    id_ap_cruise_limit,      // 168: chord counter (aplus_dynamic.c)
+    id_ap_cruise_limit,      // 168-170: chord counter and combos (aplus_dynamic.c)
+    id_ap_gesture = 171,     // free-ball gestures
+    id_ap_circle_scroll,
+    id_ap_practice,
+    id_ap_practice_counts,   // not a setting and not in backups
 };
-#define APLUS_FW_VERSION 23
+#define APLUS_FW_VERSION 24
 #define APLUS_CFG_REV 4
 
 static uint32_t ap_activity; // last ball motion or key event
@@ -204,6 +210,9 @@ static void ap_save(void) {
 }
 
 static void ap_apply_led(void);
+static void gesture_defaults(void);
+static bool gesture_via(uint8_t id, uint8_t *d, bool set);
+static bool gesture_task(report_mouse_t *r);
 
 static void ap_upgrade(void) {
     if (ap.cfg_rev > APLUS_CFG_REV) ap.cfg_rev = 0;
@@ -237,6 +246,7 @@ void eeconfig_init_aplus(void) {
     ploopyvia_config.dragscroll_divisor_v = 32;
     ap_save();
     dyn_defaults();
+    gesture_defaults();
     motion_init(true);
     swap_hands_off();
     if (aplus_ready) { // first boot runs this before rgblight_layers is set
@@ -291,7 +301,7 @@ static void hand_anim_start(bool to_left) {
 bool ap_hc_mirror(void) { return ap.combo_mirror; }
 
 void aplus_via_set(uint8_t id, uint8_t *d) {
-    if (motion_via(id, d, true) || dyn_via_set(id, d)) return;
+    if (motion_via(id, d, true) || dyn_via_set(id, d) || gesture_via(id, d, true)) return;
     switch (id) {
         case id_ap_left_handed: {
             bool was = ap.left_handed;
@@ -328,7 +338,7 @@ void aplus_via_set(uint8_t id, uint8_t *d) {
 }
 
 void aplus_via_get(uint8_t id, uint8_t *d) {
-    if (motion_via(id, d, false) || dyn_via_get(id, d)) return;
+    if (motion_via(id, d, false) || dyn_via_get(id, d) || gesture_via(id, d, false)) return;
     switch (id) {
         case id_ap_left_handed: d[0] = ap.left_handed; break;
         case id_ap_led_brightness: d[0] = ap.led_brightness; break;
@@ -439,6 +449,7 @@ void ap_motion_task(report_mouse_t *r) {
         ap_activity = ap_motion_t = timer_read32();
         ap_moved = true;
     }
+    if (gesture_task(r)) r->x = r->y = 0; // circle to scroll holds the pointer still
     if (ap_hc_motion_task(r) || ds_state.enabled_bypress || ds_state.sniper_a_enabled) motion_reset_cursor();
     else motion_cursor(r);
 }
@@ -898,6 +909,167 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
     }
 }
 
+/* ---------- Free-ball gestures (v24): no button held. The detector is aplus_gesture.c ---------- */
+
+// In front of the combos in the EEPROM (config.h). v22 and v23 use these bytes for macros, so they may hold anything.
+#define GESTURE_MAGIC 0x6B
+#define GESTURE_RELEASE_MS 250 // after a button, knob, drag scroll and so on
+typedef struct {
+    uint8_t  magic, on;         // on: one bit per gesture
+    uint8_t  scroll, practice;  // circle to scroll; practice = watch and count only
+    uint16_t key[BG_COUNT];
+    uint8_t  check;
+    uint8_t  zero;              // the last macro byte of v22 and v23: they ignore every macro unless it is 0
+} ap_gesture_t;
+_Static_assert(sizeof(ap_gesture_t) == 22 && AP_GESTURE_ADDR + sizeof(ap_gesture_t) == AP_COMBO_ADDR, "gesture storage");
+_Static_assert(offsetof(ap_gesture_t, zero) == sizeof(ap_gesture_t) - 1, "the zero byte must stay last");
+static ap_gesture_t gest;
+static uint16_t     gest_n[BG_COUNT];         // practice counts, RAM only
+static uint8_t      gest_last = BG_NONE;
+static uint32_t     gest_since, gest_last_t;  // counting began; last one seen
+static uint32_t     gest_busy_t;              // last time something else used the ball or buttons
+
+static uint8_t gesture_check(void) {
+    uint8_t sum = 0;
+    for (size_t i = 0; i < offsetof(ap_gesture_t, check); i++) sum = sum * 31 + ((uint8_t *)&gest)[i];
+    return sum;
+}
+static void gesture_save(void) {
+    gest.check = gesture_check();
+    eeprom_update_block(&gest, (void *)AP_GESTURE_ADDR, sizeof(gest));
+}
+static void practice_reset(void) {
+    memset(gest_n, 0, sizeof(gest_n));
+    gest_last  = BG_NONE;
+    gest_since = timer_read32();
+}
+static void gesture_defaults(void) { // everything off, nothing assigned
+    gest = (ap_gesture_t){.magic = GESTURE_MAGIC};
+    gesture_save();
+}
+static void gesture_load(void) {
+    eeprom_read_block(&gest, (void *)AP_GESTURE_ADDR, sizeof(gest));
+    // Nothing is written until a setting changes, so v22 finds its macro space as it left it.
+    if (gest.magic != GESTURE_MAGIC || gest.check != gesture_check() || gest.zero) {
+        gest = (ap_gesture_t){.magic = GESTURE_MAGIC};
+    }
+    practice_reset();
+    // QMK ignores every macro unless the last byte of the space is 0. v22's space was longer, so junk behind the last
+    // macro may sit there now. If the macros themselves reach that far, leave them for a return to v22.
+    uint16_t last = dynamic_keymap_macro_get_buffer_size() - 1;
+    uint8_t  b, macros = 0;
+    dynamic_keymap_macro_get_buffer(last, 1, &b);
+    for (uint16_t i = 0; b && i < last; i++) {
+        uint8_t c;
+        dynamic_keymap_macro_get_buffer(i, 1, &c);
+        if (!c && ++macros == dynamic_keymap_macro_get_count()) {
+            b = 0;
+            dynamic_keymap_macro_set_buffer(last, 1, &b);
+        }
+    }
+}
+
+// 171: d = [gesture, field, value]: field 0 = on (1 byte), 1 = key (2 bytes). 172, 173: d = [on].
+// 174: get = 8 counts, last gesture (0xFF = none), seconds since counting began and since the last one (4 bytes each);
+// set = start over. Numbers are big-endian.
+static bool gesture_via(uint8_t id, uint8_t *d, bool set) {
+    if (id < id_ap_gesture || id > id_ap_practice_counts) return false;
+    if (id == id_ap_practice_counts) {
+        if (set) {
+            practice_reset();
+            return true;
+        }
+        uint32_t t[2] = {timer_elapsed32(gest_since) / 1000, gest_last == BG_NONE ? 0 : timer_elapsed32(gest_last_t) / 1000};
+        for (uint8_t i = 0; i < BG_COUNT; i++) put16(d + 2 * i, gest_n[i]);
+        d[16] = gest_last;
+        for (uint8_t i = 0; i < 2; i++) {
+            put16(d + 17 + 4 * i, t[i] >> 16);
+            put16(d + 19 + 4 * i, t[i]);
+        }
+        return true;
+    }
+    uint8_t g = d[0];
+    if (id == id_ap_gesture && (g >= BG_COUNT || d[1] > 1)) return true;
+    if (!set) {
+        if (id == id_ap_circle_scroll) d[0] = gest.scroll;
+        else if (id == id_ap_practice) d[0] = gest.practice;
+        else if (d[1]) put16(d + 2, gest.key[g]);
+        else d[2] = gest.on >> g & 1;
+        return true;
+    }
+    if (id == id_ap_circle_scroll) gest.scroll = d[0] != 0;
+    else if (id == id_ap_practice) {
+        if (d[0] && !gest.practice) practice_reset();
+        gest.practice = d[0] != 0;
+    } else if (d[1]) gest.key[g] = u16(d + 2);
+    else if (d[2]) gest.on |= 1U << g;
+    else gest.on &= ~(1U << g);
+    gesture_save();
+    bg_reset(timer_read32());
+    return true;
+}
+
+// Whatever uses the ball or the buttons for something else.
+static bool gesture_blocked(void) {
+    return matrix_get_row(0) || pointing_device_get_report().buttons // held, or locked down
+           || ap_hc_busy()                                           // Hold-Chord, combo, tap dance, click lock, double click
+           || ds_state.enabled_bypress                               // drag scroll, held or toggled
+           || ds_state.sniper_a_enabled || cruise_on
+           || !wheels[0].resting || !wheels[1].resting;              // a knob is turning, or did 200 ms ago
+}
+
+// Circling to scroll: clockwise is down. Whole notches or smooth, like the knobs and drag scroll on this computer.
+#define CIRCLE_NOTCH 21 // 12 notches per circle (256 / 12)
+static void gesture_scroll(int16_t turn, bool start) {
+    static int32_t  acc;
+    static uint32_t tick_t;
+    if (start) acc = 0;
+    if (ap.hires != 2 && !ap.drag_lines && host_hires()) {
+        acc += turn * notch();
+        add_scroll(&wheel_pending, MS_WHLD, sat16(acc / CIRCLE_NOTCH));
+        acc %= CIRCLE_NOTCH;
+        return;
+    }
+    acc += turn;
+    if (abs(acc) < CIRCLE_NOTCH) return;
+    int8_t dir = acc > 0 ? 1 : -1;
+    if (host_hires() || timer_elapsed32(tick_t) >= ap.mac_scroll_pace) {
+        tick_t = timer_read32();
+        add_scroll(&wheel_pending, MS_WHLD, dir * notch());
+        acc -= dir * CIRCLE_NOTCH;
+    }
+    if (abs(acc) > CIRCLE_NOTCH) acc = dir * CIRCLE_NOTCH; // too fast for the pace: drop it, never scroll on after the stop
+}
+
+// Sees the rotated ball before cursor shaping, and never changes it. true = circle to scroll has the ball.
+static bool gesture_task(report_mouse_t *r) {
+    if (!gest.on && !gest.scroll && !gest.practice) return false;
+    uint32_t now = timer_read32();
+    if (gesture_blocked()) gest_busy_t = now;
+    if (now - gest_busy_t < GESTURE_RELEASE_MS) {
+        bg_reset(now);
+        return false;
+    }
+    // Directions as the pointer moves on the screen, so Invert X / Y count.
+    int16_t x = ploopyvia_config.pointer_invert_h ? sat16(-(int32_t)r->x) : r->x;
+    int16_t y = ploopyvia_config.pointer_invert_v ? sat16(-(int32_t)r->y) : r->y;
+    bool    was = bg_scrolling();
+    uint8_t g   = bg_feed(x, y, dpi_array[keyboard_config.dpi_config], now, gest.scroll && !gest.practice);
+    if (g != BG_NONE) {
+        if (gest.practice) {
+            if (gest_n[g] < UINT16_MAX) gest_n[g]++;
+            gest_last   = g;
+            gest_last_t = now;
+        } else if ((gest.on >> g & 1) && gest.key[g] > KC_TRNS) {
+            ap_led_hc_flash();
+            ap_hc_knob_fire(gest.key[g]);
+        }
+    }
+    if (!bg_scrolling()) return false;
+    gesture_scroll(bg_take_turn(), !was);
+    return true;
+}
+
 // Drag scroll output in whole notches (Windows/Linux; elsewhere one unit already is a line).
 static int32_t acc_v, acc_h;
 void ap_clear_drag_lines(uint8_t axes) {
@@ -1129,6 +1301,7 @@ void keyboard_post_init_aplus(void) {
     if (ap.host_os > AP_OS_PC) ap.host_os = AP_OS_AUTO;
     if (ap.left_handed) swap_hands_on();
     dyn_init();
+    gesture_load();
     motion_init(false);
 
     rgblight_layers = my_rgb_layers;

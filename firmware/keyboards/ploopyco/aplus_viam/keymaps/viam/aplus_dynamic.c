@@ -1,4 +1,4 @@
-/* A+ v23: Click Lock for MB1-5, 16 tap dances, 8 LED colours, and 128 nested Hold-Chords (button chords,
+/* A+ v24: Click Lock for MB1-5, 16 tap dances, 8 LED colours, and 128 nested Hold-Chords (button chords,
  * 2+/3-level nested sub-hosts, knob chords incl. push-and-turn, 4-way ball gestures with movement-rate repeat curve, Deferred ball drag)
  * edited over Via (values 140, 143, 151-155; ball threshold & repeat curve 156-161 in keymap.c), stored in EEPROM.
  * Combos (two buttons together) were removed in v14 and came back inside the chord press path in v22; COMBO_ENABLE stays on in keymap.json solely
@@ -1695,6 +1695,15 @@ bool dyn_via_get(uint8_t id, uint8_t *d) {
         d[2]       = v >> 8;
         d[3]       = v & 0xFF;
         return true;
+    }
+    return false;
+}
+
+// For the free-ball gestures (keymap.c): is any button still being used or decided?
+bool ap_hc_busy(void) {
+    if (hc_held || hc_pend || hc_sub_mask || hc_out || hc_tap_kc || hc_pend_up_mask || cb_new < AP_HOST_COUNT || cb_temp || cl_lock || mc_n) return true;
+    for (uint8_t i = 0; i < tap_dance_count(); i++) {
+        if (tap_dance_get_state(i)) return true; // held, or waiting for its next tap
     }
     return false;
 }

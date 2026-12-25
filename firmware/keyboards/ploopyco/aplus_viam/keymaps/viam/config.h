@@ -14,9 +14,12 @@
 // v22: the last 376 bytes hold the combos (88 B) and the chord counter (288 B), so macros end earlier
 // (2,967 -> 2,591 B). Nothing else moves.
 // The counter leaves the very last byte at 0: v21 and older ignore every macro if it is not.
+// v24: free-ball gesture settings take the last 22 bytes of v22's macro space (2,591 -> 2,569 B). Their own last
+// byte stays 0 for the same reason: it is where v22 and v23 look.
+#define AP_GESTURE_ADDR 3698
 #define AP_COMBO_ADDR 3720
 #define AP_COUNT_ADDR 3808
-#define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR (AP_COMBO_ADDR - 1)
+#define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR (AP_GESTURE_ADDR - 1)
 
 #define TAPPING_TERM_PER_KEY // per-slot timing for TD(1..16)
 

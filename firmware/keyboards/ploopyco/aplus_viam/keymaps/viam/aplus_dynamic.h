@@ -66,6 +66,7 @@ void     ap_hc_knob_fire(uint16_t kc);
 void     ap_click_lock(void);                             // lock the held mouse buttons, or release every lock
 bool     ap_click_unlock(uint8_t buttons);                // bit 0 = MB1; false if none of them was locked
 bool     ap_click_locked(void);
+bool     ap_hc_busy(void);                                // a chord, combo, tap dance, click lock or multi-click is active or undecided
 bool     ap_cruise_stop(void);                            // keymap.c: true if cruise scroll was on
 void     ap_count_save(void);                             // write unsaved chord counts to storage
 void     ap_count_task(bool quiet);                       // saves them now and then
