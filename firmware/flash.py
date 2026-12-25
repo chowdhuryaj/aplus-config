@@ -77,8 +77,10 @@ def find_rpi_rp2() -> Path | None:
 def save_backup(backup: dict[str, Any]) -> Path:
     """Write backup-YYYYMMDD-HHMMSS.json and keep the newest BACKUP_KEEP."""
     BACKUP_DIR.mkdir(exist_ok=True)
+    BACKUP_DIR.chmod(0o700)  # macros can hold passwords
     path = BACKUP_DIR / time.strftime("backup-%Y%m%d-%H%M%S.json")
     tmp = path.with_suffix(".tmp")
+    tmp.touch(0o600)
     tmp.write_text(json.dumps(backup))
     tmp.replace(path)
     for old in sorted(BACKUP_DIR.glob(BACKUP_GLOB))[:-BACKUP_KEEP]:
@@ -616,11 +618,12 @@ def make_server(port: int, qmk_dir: Path | None = None, token: str | None = None
                     do_build = bool(req.get("build", False)) and fname == DEFAULT_UF2.name
                     do_restore = bool(req.get("restore", True))
                     res = flash_once(allowed_files[fname], do_build=do_build, do_restore=do_restore, qmk_dir=qmk_dir)
-                self._json(200, res)
+                status = 200
             except Exception as e:
-                self._json(500, {"ok": False, "error": str(e)})
+                status, res = 500, {"ok": False, "error": str(e)}
             finally:
                 _flash_lock.release()
+            self._json(status, res)  # after the release: a page that retries at once must not get "already in progress"
 
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 

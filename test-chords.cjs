@@ -15,7 +15,7 @@ const { chromium } = require('playwright');
       const file = new URL(route.request().url()).pathname.slice(1) || 'index.html';
       if (!['index.html','via.js','firmware/aplus-viam.json'].includes(file)) return route.abort();
       if (old && file === 'via.js') return route.fulfill({contentType:'text/javascript',
-        body:require('node:fs').readFileSync(path.join(__dirname,file),'utf8').replace("set('0,130', 22)", "set('0,130', 21)")});
+        body:require('node:fs').readFileSync(path.join(__dirname,file),'utf8').replace("set('0,130', 23)", "set('0,130', 21)")});
       if (file === 'index.html') return route.fulfill({contentType:'text/html', // lets the test set demo counts
         body:require('node:fs').readFileSync(path.join(__dirname,file),'utf8').replace('let chordUse = null,', 'window.demoUse = l => l.forEach(([i, n]) => { dev.chordUse.uses[i] = n; });\nlet chordUse = null,')});
       return route.fulfill({path:path.join(__dirname,file)});

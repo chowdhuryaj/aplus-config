@@ -1,4 +1,4 @@
-/* Ploopy A+ v22: Click Lock, cruise scroll, chord counter, 1 flat layer, 128 Nested Hold-Chords (incl. push-and-turn knobs, 4-way ball gestures with movement-rate repeat curve, and Deferred drag),
+/* Ploopy A+ v23: Click Lock, cruise scroll, chord counter, 1 flat layer, 128 Nested Hold-Chords (incl. push-and-turn knobs, 4-way ball gestures with movement-rate repeat curve, and Deferred drag),
  * 16 Tap Dances, TD(0) drag scroll, cross-platform knob scrolling, left-hand mirror, and 8 LED colours.
  * Combos of two buttons, double and triple click keys (v22).
  * Copyright 2023 Colin Lam (Ploopy Corporation), 2025 Plodah, 2026 AJ.
@@ -191,7 +191,7 @@ enum {
     id_ap_host_os = 166,     // 162-165: motion (aplus_motion.c)
     id_ap_cruise_limit,      // 168: chord counter (aplus_dynamic.c)
 };
-#define APLUS_FW_VERSION 22
+#define APLUS_FW_VERSION 23
 #define APLUS_CFG_REV 4
 
 static uint32_t ap_activity; // last ball motion or key event
@@ -1004,7 +1004,8 @@ static void usb_wake_task(void) {
 }
 
 // Stop cruise scroll, click locks and running clicks when the computer suspends or resets USB. Releases cannot be
-// sent until USB is back, so send the button state again then.
+// sent until USB is back, so send the button and key state again then. QMK would not: it skips a report equal to the
+// last one it tried to send, so a key let go during sleep (push-to-talk, Cmd) stayed down on the computer.
 static void click_lock_usb_task(void) {
     static bool resend;
     if (USB_DRIVER.state != USB_ACTIVE) {
@@ -1016,6 +1017,11 @@ static void click_lock_usb_task(void) {
         resend           = false;
         report_mouse_t r = {.buttons = pointing_device_get_report().buttons};
         host_mouse_send(&r);
+#ifdef NKRO_ENABLE
+        if (host_can_send_nkro() && keymap_config.nkro) host_nkro_send(nkro_report);
+        else
+#endif
+            host_keyboard_send(keyboard_report);
     }
 }
 
@@ -1024,6 +1030,8 @@ bool shutdown_user(bool jump_to_bootloader) {
     ap_count_save();
     bool clicking = ap_multi_click_cancel();
     if (ap_click_unlock(0xFF) || clicking) wait_ms(20);
+    // Bottom left held at start-up is bootmagic: it erases every setting and opens the bootloader. Wait for its release.
+    while (!jump_to_bootloader && (matrix_scan(), matrix_get_row(0) & 1)) wait_ms(1);
     return true;
 }
 

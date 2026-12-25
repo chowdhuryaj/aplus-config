@@ -808,7 +808,7 @@ export class FakeAPlus {
   constructor({ custom = false } = {}) {
     this.custom = custom;
     this.values = new Map(); // custom settings by "channel,id,index bytes", as the firmware keys them
-    if (custom) { // v22 defaults (keymap.c, aplus_dynamic.c, ploopy_via.h)
+    if (custom) { // v23 defaults (keymap.c, aplus_dynamic.c, ploopy_via.h)
       const set = (key, ...b) => this.values.set(key, b);
       set('0,1', 0); // active DPI preset
       set('0,28', 1); // drag scroll ends on click
@@ -820,7 +820,7 @@ export class FakeAPlus {
       set('0,123', 2); set('0,124', 1); // div_v=2, div_h=1
       set('0,125', 0, 240); set('0,126', 0, 240); // lowres_tick=240, key_tick=240
       set('0,127', 0); set('0,128', 0); // invert_l/r
-      set('0,130', 22);
+      set('0,130', 23);
       set('0,162', 0);
       set('0,166', 0); // Host OS auto
       set('0,167', 60); // cruise scroll stops after 60 s

@@ -1,5 +1,5 @@
 #!/bin/sh
-# v22: click lock, cruise scroll, chord counter, combos and multi-clicks. Runs the real Hold-Chord, tap dance, drag scroll, knob and storage
+# v22 and v23: click lock, cruise scroll, chord counter, combos, multi-clicks, hand switches, sleep and reboot. Runs the real Hold-Chord, tap dance, drag scroll, knob and storage
 # code against a small model of QMK's key and mouse-report path.
 set -eu
 cd "$(dirname "$0")"
@@ -119,6 +119,9 @@ void pointing_device_keycode_handler(uint16_t kc,bool pressed);
 static int other; // non-mouse key presses sent
 static int pressed[256]; // the same per key
 static bool keydown[256];
+static bool hostkey[256]; // keys the computer sees: nothing arrives while USB sleeps
+static int keyboard_report;
+static void host_keyboard_send(int r){(void)r; memcpy(hostkey,keydown,sizeof hostkey);}
 static void key_code(uint16_t k,bool on){
     k&=0xFF;
     if(IS_MOUSEKEY_BUTTON(k)){
@@ -126,6 +129,7 @@ static void key_code(uint16_t k,bool on){
         pointing_device_keycode_handler(k,on);
     } else {
         keydown[k]=on;
+        if(USB_DRIVER.state==USB_ACTIVE) host_keyboard_send(0);
         if(on){other++; pressed[k]++;}
     }
 }
@@ -194,6 +198,8 @@ int16_t ap_scroll_notch(void);
 static int16_t sat16(int32_t v){return MIN(MAX(v,INT16_MIN),INT16_MAX);}
 #include "better_dragscroll.c"
 #include "td0.inc"
+static int release_after=-1; // ms until bottom left is let go while the firmware waits to reboot
+static void matrix_scan(void){if(release_after>=0&&!release_after--) row0&=~1;}
 #include "keymap.inc"
 int16_t ap_scroll_notch(void){return notch();}
 
@@ -566,6 +572,44 @@ static void cruise_stops(void){
     cruise_at(14); seen(); ms+=5000; tick(34); assert(notches<=3); tap(TL); clean();
 }
 
+// Mirror off: a button held across a hand switch shares its column with the opposite button. Letting go of one must
+// not be taken for the other: the held button would still start chords, and its click could stay down.
+static void hand_switch_while_held(void){
+    for(int a=0;a<8;a++) for(int first=0;first<2;first++){
+        setup(); mirror=false; tick(1);
+        int b=hand_swap_config[0][a].col, other_btn=(a==TL||b==TL)?BL:TL, trig=(a==TLL||b==TLL)?BR:TLL;
+        for(int c=0;c<8;c++){dyn.hc[c].hold_btn=AP_HC_UNUSED; keys[c]=0x31+c;}
+        dyn.hc[9]=(ap_hc_t){.hold_btn=a,.trigger_mask=1<<trig,.out=0x30};
+        dyn.hc[10]=(ap_hc_t){.hold_btn=b,.trigger_mask=1<<trig,.out=0x30};
+        down(a); swapped=true; tick(1); down(b); down(other_btn);
+        up(first?a:b); up(first?b:a);
+        down(trig); assert(!pressed[0x30]);                           // neither is held any more
+        up(trig); up(other_btn); clean();
+        swapped=false; mirror=true; tick(1); clean();
+    }
+}
+// A key let go while the computer sleeps must not stay down there. Still held: it stays down.
+static void keys_after_sleep(void){
+    for(int let_go=0;let_go<2;let_go++){
+        setup(); // hold TL + TR = push-to-talk (F19)
+        dyn.hc[5]=(ap_hc_t){.hold_btn=TL,.trigger_mask=1<<TR,.out=0x6E};
+        down(TL); down(TR); assert(hostkey[0x6E]);
+        USB_DRIVER.state=USB_SUSPENDED; tick(50);
+        if(let_go){up(TR); up(TL);}
+        assert(hostkey[0x6E]);
+        USB_DRIVER.state=USB_ACTIVE; tick(1); assert(hostkey[0x6E]==!let_go);
+        if(!let_go){up(TR); up(TL);}
+        assert(!hostkey[0x6E]); clean();
+    }
+}
+// QMK erases every setting if bottom left is down at start-up, so a reboot waits for it. The bootloader does not.
+static void reboot_waits_for_bottom_left(void){
+    setup(); row0=1; release_after=300; uint32_t t=ms;
+    shutdown_user(false); assert(!(row0&1) && ms-t>=300);
+    row0=1<<TL; t=ms; shutdown_user(false); assert(ms==t && row0==1<<TL); // any other button is fine
+    row0=1; shutdown_user(true); assert(row0==1);
+    row0=0; release_after=-1; clean();
+}
 static void via_hc(uint8_t slot,uint8_t field,uint16_t val){
     uint8_t d[4]={slot,field,field==0||field==4?val:val>>8,val};
     assert(dyn_via_set(id_ap_hc,d));
@@ -930,6 +974,9 @@ int main(void){
     chord_output();
     hands();
     usb();
+    hand_switch_while_held();
+    keys_after_sleep();
+    reboot_waits_for_bottom_left();
     drag_scroll_with_lock();
     cruise();
     cruise_noise();
@@ -943,7 +990,7 @@ int main(void){
     combo_one_result();
     multi_click();
     fuzz();
-    puts("v22 click lock, cruise scroll, chord counter, combo and multi-click checks passed");
+    puts("v23 click lock, cruise scroll, chord counter, combo, multi-click, sleep and reboot checks passed");
 }
 C
 ${CC:-cc} -std=c11 -g -Wall -Wno-unused-function -fsanitize=undefined,address -fno-sanitize-recover=undefined -I"$src" -I"$tmp" "$tmp/test.c" -o "$tmp/test"

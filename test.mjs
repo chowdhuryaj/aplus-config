@@ -120,10 +120,10 @@ assert.equal(v.encodeMacros(d.macros).length, v.encodeMacros(texts).length);
 await assert.rejects(v.writeMacros(dev, ['y'.repeat(4000)], d.macroSize));
 await assert.rejects(v.check(dev, [0x14, 0, 0, 0]));
 
-// custom v22 firmware: detection, 1 flat layer, 2 rows (row 0 buttons, row 1 knobs), 2591 B macros
+// custom v23 firmware: detection, 1 flat layer, 2 rows (row 0 buttons, row 1 knobs), 2591 B macros
 const cdev = new v.FakeAPlus({ custom: true });
 assert.equal(await v.detectCustom(cdev), 24);
-assert.equal(await v.detectVersion(cdev), 22);
+assert.equal(await v.detectVersion(cdev), 23);
 assert.equal(await v.detectCustom(dev), 0);
 let c = await v.readDevice(cdev);
 assert.equal(c.custom, true);
@@ -312,7 +312,7 @@ for (const name of collapse) assert.ok(labels.has(name), `COLLAPSE_SECS: no sect
 {
   const f = new v.FakeAPlus({ custom: true });
   for (const it of items) await v.readItem(f, it);
-  assert.equal(await v.readItem(f, item('id_ap_version')), 22);
+  assert.equal(await v.readItem(f, item('id_ap_version')), 23);
   assert.equal(await v.readItem(f, item('id_ap_led_flags')), 0x1F);
   assert.equal(await v.readItem(f, item('id_ap_mac_pace')), 45);
   assert.equal(await v.readItem(f, item('id_ap_host_os')), 0);

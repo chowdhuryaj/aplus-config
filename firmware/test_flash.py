@@ -159,6 +159,10 @@ class BackupTests(FlashCase):
         self.assertEqual(list(flash.BACKUP_DIR.glob("*.tmp")), [])
         self.assertEqual(flash.latest_backup(), paths[-1])
 
+    def test_only_the_owner_can_read_backups(self) -> None:
+        path = flash.save_backup({"macro_bytes": [1]})  # macros can hold passwords
+        self.assertEqual((path.stat().st_mode & 0o777, path.parent.stat().st_mode & 0o777), (0o600, 0o700))
+
     def test_real_name_is_timestamped(self) -> None:
         self.assertRegex(flash.save_backup({}).name, r"^backup-\d{8}-\d{6}\.json$")
 

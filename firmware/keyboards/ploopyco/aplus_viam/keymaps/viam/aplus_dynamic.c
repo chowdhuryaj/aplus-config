@@ -1,4 +1,4 @@
-/* A+ v22: Click Lock for MB1-5, 16 tap dances, 8 LED colours, and 128 nested Hold-Chords (button chords,
+/* A+ v23: Click Lock for MB1-5, 16 tap dances, 8 LED colours, and 128 nested Hold-Chords (button chords,
  * 2+/3-level nested sub-hosts, knob chords incl. push-and-turn, 4-way ball gestures with movement-rate repeat curve, Deferred ball drag)
  * edited over Via (values 140, 143, 151-155; ball threshold & repeat curve 156-161 in keymap.c), stored in EEPROM.
  * Combos (two buttons together) were removed in v14 and came back inside the chord press path in v22; COMBO_ENABLE stays on in keymap.json solely
@@ -140,6 +140,7 @@ uint16_t combo_count(void) { return 0; }
 
 static bool        hc_replaying;
 static uint8_t     hc_unmirrored; // post-swap cols whose press was mapped back, so the release maps the same way
+static uint8_t     hc_direct;     // the same for presses that were not mapped back
 
 static uint8_t     hc_held;                    // primary host buttons currently down
 static uint8_t     hc_armed;                   // hosts in hc_held that have crossed hc_hold_term (latched)
@@ -465,10 +466,20 @@ static uint32_t hc_ball_gain_q16(uint32_t v, const ap_ball_rate_t *cfg) {
 static uint8_t hc_col(keyrecord_t *r) {
     uint8_t col = r->event.key.col, bit = 1U << col;
     if (r->event.pressed) {
-        if (is_swap_hands_on() && !ap_hc_mirror()) hc_unmirrored |= bit;
-        else hc_unmirrored &= ~bit;
+        if (is_swap_hands_on() && !ap_hc_mirror()) {
+            hc_unmirrored |= bit;
+            return pgm_read_byte(&hand_swap_config[0][col].col);
+        }
+        hc_direct |= bit;
+        return col;
     }
-    return (hc_unmirrored & bit) ? pgm_read_byte(&hand_swap_config[0][col].col) : col;
+    uint8_t other = pgm_read_byte(&hand_swap_config[0][col].col);
+    bool    un    = hc_unmirrored & bit;
+    // A hand switch with a button held can put two buttons on this column. The one that is up now was let go.
+    if (un && (hc_direct & bit)) un = !(matrix_get_row(0) & (1U << other));
+    if (un) hc_unmirrored &= ~bit;
+    else hc_direct &= ~bit;
+    return un ? other : col;
 }
 
 static void hc_send_record(keyrecord_t r) {
