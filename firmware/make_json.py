@@ -1,4 +1,4 @@
-"""Build firmware/aplus-viam.json (VIA v3 definition) for A+ firmware v17+.
+"""Build firmware/aplus-viam.json (VIA v3 definition) for A+ firmware v17+ (v24 adds the ball gestures).
 Self-contained: no external plodah checkout required.
 Usage:
   python3 firmware/make_json.py
@@ -13,8 +13,8 @@ def r(label, name, vid, lo, hi, *extra):
     return {'label': label, 'type': 'range', 'options': [lo, hi], 'content': [name, 0, vid, *extra]}
 
 
-def t(label, name, vid):
-    return {'label': label, 'type': 'toggle', 'content': [name, 0, vid]}
+def t(label, name, vid, *extra):
+    return {'label': label, 'type': 'toggle', 'content': [name, 0, vid, *extra]}
 
 
 def k(label, name, vid, *extra):
@@ -60,6 +60,11 @@ colour_names = [
     'Drag scroll', 'Sniper DPI', 'Hold-Chord flash', 'Sensor recovery alert',
 ]
 
+# Order of the BG_* values in aplus_gesture.h.
+ball_gestures = [
+    'Double circle, clockwise', 'Double circle, counterclockwise', 'Up-down wiggle', 'Side-to-side wiggle',
+    'Up and back, twice', 'Down and back, twice', 'Left and back, twice', 'Right and back, twice',
+]
 # One byte per field in aplus_motion.c. Settings use wire units so restore is lossless.
 motion_fields = [
     ('fine', 'Precision (5% steps)', 5, 60),
@@ -207,6 +212,17 @@ menus = [
                 r(f'Combo {i + 1} buttons (bitmask of two)', f'id_ap_pair{i}_btns', 169, 0, 255, i, 0),
                 k(f'Combo {i + 1} sends', f'id_ap_pair{i}_out', 169, i, 1),
             )],
+        ]},
+    ]},
+    # 171: [gesture, field] with field 0 = on, 1 = key. 174 (practice counts) is not a setting: via.js reads it.
+    {'label': 'Ball gestures', 'showIf': '{id_ap_version} >= 24', 'content': [
+        *[{'label': name, 'content': [
+            t('On', f'id_ap_bg{i}_on', 171, i, 0),
+            k('Sends', f'id_ap_bg{i}_key', 171, i, 1),
+        ]} for i, name in enumerate(ball_gestures)],
+        {'label': 'Modes', 'content': [
+            t('Circle to scroll', 'id_ap_circle_scroll', 172),
+            t('Practice mode (count only)', 'id_ap_practice', 173),
         ]},
     ]},
 ]

@@ -120,16 +120,16 @@ assert.equal(v.encodeMacros(d.macros).length, v.encodeMacros(texts).length);
 await assert.rejects(v.writeMacros(dev, ['y'.repeat(4000)], d.macroSize));
 await assert.rejects(v.check(dev, [0x14, 0, 0, 0]));
 
-// custom v23 firmware: detection, 1 flat layer, 2 rows (row 0 buttons, row 1 knobs), 2591 B macros
+// custom v24 firmware: detection, 1 flat layer, 2 rows (row 0 buttons, row 1 knobs), 2569 B macros
 const cdev = new v.FakeAPlus({ custom: true });
 assert.equal(await v.detectCustom(cdev), 24);
-assert.equal(await v.detectVersion(cdev), 23);
+assert.equal(await v.detectVersion(cdev), 24);
 assert.equal(await v.detectCustom(dev), 0);
 let c = await v.readDevice(cdev);
 assert.equal(c.custom, true);
 assert.equal(c.layers, 1);
 assert.equal(c.rows, 2);
-assert.equal(c.macroSize, 2591);
+assert.equal(c.macroSize, 2569);
 assert.deepEqual(c.keymap, [[0xD1, 0xD4, 0xD5, 0x5700, 0xD2, 0xD3, 0xA8, 0x7E00, 0xD9, 0xDA, 0xDB, 0xDC, 0, 0, 0, 0]]);
 await v.writeKey(cdev, 0, 1, 2, 0x0106);
 await v.writeKey(cdev, 0, 0, 3, 0x0107);
@@ -266,7 +266,7 @@ assert.equal((await v.check(new v.FakeAPlus({ custom: true }), [0x0B]))[0], 0x0B
 
 // v19 definition integrity
 assert.deepEqual(def.matrix, { rows: 2, cols: 8 });
-assert.deepEqual(def.menus.map(m => m.label), ['A+', 'Pointer & Drag', 'Motion', 'Lighting', 'Tap dance', 'Hold-Chords']);
+assert.deepEqual(def.menus.map(m => m.label), ['A+', 'Pointer & Drag', 'Motion', 'Lighting', 'Tap dance', 'Hold-Chords', 'Ball gestures']);
 const items = v.menuItems(def.menus), item = id => items.find(it => it.content[0] === id);
 const ids = new Set(items.map(it => it.content[2]));
 for (const gone of [11, 12, 13, 14, 19, 20, 25, 26, 27, 29, 42, 61, 62, 63, 64, 65, 66, 67, 68, 101, 102, 103, 104, 105,
@@ -312,7 +312,7 @@ for (const name of collapse) assert.ok(labels.has(name), `COLLAPSE_SECS: no sect
 {
   const f = new v.FakeAPlus({ custom: true });
   for (const it of items) await v.readItem(f, it);
-  assert.equal(await v.readItem(f, item('id_ap_version')), 23);
+  assert.equal(await v.readItem(f, item('id_ap_version')), 24);
   assert.equal(await v.readItem(f, item('id_ap_led_flags')), 0x1F);
   assert.equal(await v.readItem(f, item('id_ap_mac_pace')), 45);
   assert.equal(await v.readItem(f, item('id_ap_host_os')), 0);
@@ -380,6 +380,7 @@ assert.deepEqual(v.unpackHostCfg(45), { mode: 1, liveRelease: true, ballAction: 
     id_ap_hc31_hold: 5, id_ap_hc31_sub: 0x04, id_ap_hc31_triggers: 0x8000, id_ap_hc31_out: 0x5703,
     id_ap_td2_tap: 0x7E4A, id_ap_td2_hold: 0x7E07, id_ap_td2_dtap: 0x770F, id_ap_td2_taphold: 0x7C01, id_ap_td2_term: 350,
     id_ap_orientation: 4, id_ap_host_os: 1, id_sniper_a_dpi: 3, id_dragscroll_straighten_enabled: 50,
+    id_ap_bg0_on: 1, id_ap_bg0_key: 0x7E40, id_ap_bg3_key: 0x5703, id_ap_bg7_on: 1, id_ap_bg7_key: 0x7700, id_ap_circle_scroll: 1, id_ap_practice: 1,
   };
   for (const [id, n] of Object.entries(want)) await v.writeItem(src, item(id), n);
   await v.writeKey(src, 0, 0, 1, 0x7E59);
@@ -568,7 +569,7 @@ assert.equal(v.ballRepeatRate(1001, { rateMin: 10, rateMax: 30, speedLow: 1000, 
     return v.settingsSnapshot(def.menus,vals);
   };
   const before = await read();
-  assert.equal(Object.keys(before).length,738);
+  assert.equal(Object.keys(before).length,756);
   for (const slot of [0,1]) v.motionFields.forEach(([, ,lo,hi],i) => {
     const it=item(v.motionId(slot,i));
     assert.deepEqual(it.options,[lo,hi]);
@@ -576,7 +577,7 @@ assert.equal(v.ballRepeatRate(1001, { rateMin: 10, rateMax: 30, speedLow: 1000, 
     assert.deepEqual(it.content.slice(1),[0,163,slot,i]);
   });
   const old = new Map([['id_ap_version',16]]);
-  assert.equal(v.settingsPlan(def.menus,before,old).skipped,472);
+  assert.equal(v.settingsPlan(def.menus,before,old).skipped,490);
   assert.equal((await v.setMotion(f,1,1,pip)).preview,true);
   assert.deepEqual(await read(),before);
   assert.deepEqual((await v.setMotion(f,0)).profile,v.motionPresets.Linear);
@@ -639,5 +640,32 @@ assert.equal(v.ballRepeatRate(1001, { rateMin: 10, rateMax: 30, speedLow: 1000, 
   use = await v.readChordUse(f);
   assert.ok(use.uses.every(n => !n) && use.changed.every(c => !c));
   assert.ok(!Object.keys(v.settingsSnapshot(def.menus, new Map())).some(k => /count/.test(k)), 'counts stay out of backups');
+}
+// v24 ball gestures: settings, practice counts, tap dance references, and backups across versions
+{
+  const readAll = async f => { const m = new Map(); for (const it of items) m.set(it.content[0], await v.readItem(f, it)); return m; };
+  const f = new v.FakeAPlus({ custom: true }), before = await readAll(f);
+  const ids = [...v.BALL_GESTURES.flatMap((_, i) => [`id_ap_bg${i}_on`, `id_ap_bg${i}_key`]), 'id_ap_circle_scroll', 'id_ap_practice'];
+  assert.deepEqual(ids.map(id => before.get(id)), ids.map(() => 0), 'everything off, nothing assigned');
+  assert.equal(v.tdRefCount([], { id_ap_bg5_key: 0x5703 }, 2), 1);
+  assert.equal(v.tdNextFree([], { id_ap_bg5_key: 0x5701 }), 1);
+  f.practice.counts = [0, 1, 300, 0, 0, 0, 0, 65535];
+  assert.deepEqual(await v.readPractice(f), { counts: [0, 1, 300, 0, 0, 0, 0, 65535], last: -1, seconds: 0, ago: 0 });
+  Object.assign(f.practice, { last: 7, at: Date.now() - 3725000, since: Date.now() - 90000500 });
+  assert.deepEqual((({ last, seconds, ago }) => ({ last, seconds, ago }))(await v.readPractice(f)), { last: 7, seconds: 90000, ago: 3725 });
+  await v.resetPractice(f);
+  assert.deepEqual(await v.readPractice(f), { counts: Array(8).fill(0), last: -1, seconds: 0, ago: 0 });
+  assert.ok(!Object.keys(v.settingsSnapshot(def.menus, before)).some(k => /count/.test(k)), 'counts stay out of backups');
+  // A v22 backup has none of these settings: a restore leaves them as they are and skips nothing.
+  await v.writeItem(f, item('id_ap_bg2_on'), 1);
+  const old = v.settingsSnapshot(def.menus, before);
+  for (const id of ids) delete old[id];
+  const now = await readAll(f), up = v.settingsPlan(def.menus, { ...old, id_ap_mac_pace: 20 }, now);
+  assert.deepEqual([up.length, up.skipped], [1, 0]);
+  // A v24 backup on v22 or v23: the new settings are skipped, the rest is written.
+  for (const ver of [22, 23]) {
+    const down = v.settingsPlan(def.menus, { ...v.settingsSnapshot(def.menus, now), id_ap_mac_pace: 20 }, new Map([...before, ['id_ap_version', ver]]));
+    assert.deepEqual([down.length, down.skipped], [1, ids.length]);
+  }
 }
 console.log('ok');

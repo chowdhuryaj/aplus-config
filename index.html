@@ -240,6 +240,8 @@ body.picking .btn.vk.sel { border-color: var(--line); box-shadow: none; backgrou
 .combo-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: var(--card2); display: flex; flex-direction: column; gap: 8px; }
 .combo-card.editing { border-color: var(--nav); box-shadow: 0 0 0 1px var(--nav) inset; }
 .combo-card .row { margin: 0; justify-content: space-between; }
+.badge.bg-count { min-width: 3.5em; margin: 0; }
+.badge.bg-count.on { border-color: var(--nav); }
 .combo-keys { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .cpill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); font-size: 12px; }
 .cpill small { color: var(--muted); font-size: 10px; }
@@ -619,6 +621,8 @@ body { padding-bottom:64px }
       <div id="hcbox"></div>
     </div>
 
+    <div data-page="Ball gestures" class="hidden" id="ballbox"></div>
+
     <div data-page="Macros" class="hidden">
       <p id="m-connect" class="muted">Connect the A+ or open a demo to edit macros.</p>
       <div id="macros" class="hidden">
@@ -854,6 +858,7 @@ const isV15 = () => !!data?.custom && vals.get('id_ap_version') >= 15;
 const isV17 = () => !!data?.custom && vals.get('id_ap_version') >= 17;
 const isV16 = () => !!data?.custom && vals.get('id_ap_version') >= 16;
 const isV22 = () => !!data?.custom && vals.get('id_ap_version') >= 22;
+const isV24 = () => !!data?.custom && !!def?.menus && vals.get('id_ap_version') >= 24;
 const isV20 = () => !!data?.custom && vals.get('id_ap_version') >= 20;
 const hcSlotLimit = () => isV20() ? v.HC_COUNT : isV14() ? 32 : 24;
 const lh = () => !!data?.custom && vals.get('id_ap_left_handed') === 1;
@@ -1350,6 +1355,9 @@ function drawLiveMap() {
     const mask = pairBtns(i), out = pairOut(i), off = pairProblem(mask);
     extras.push(note('Combo · ' + btnList(mask) + ' → ' + (out > 1 ? label(out) : 'Unassigned') + (off ? ' (off · ' + off + ')' : '')));
   }
+  if (isV24()) v.BALL_GESTURES.forEach((g, i) => {
+    if (bgOn(i) && bgKey(i) > 1) extras.push(note(`Ball alone · ${g.short} → ${label(bgKey(i))}` + (practising() ? ' (practice mode: only counted)' : '')));
+  });
   if (cards.length > 1) extras.unshift(note('Orange = held · — = no chord · Round buttons = knob clicks'));
   // Two centered rows keep a fully populated map visible on laptop screens.
   const cols = cards.length > 5 ? Math.ceil(cards.length / 2) : cards.length;
@@ -1687,6 +1695,7 @@ function draw() {
   drawTdBar();
   drawKeys(); drawLayers();
   if (page === 'Hold-Chords') drawHoldChords(hcCombos && isV22() ? 'combos' : false); else stopBallProbe();
+  if (page === 'Ball gestures') drawBallGestures();
   if (page === 'Macros') drawMacros();
   if (page === 'Flash') checkHelper();
   schedulePoll();
@@ -1706,6 +1715,7 @@ const pageList = () => [
   'Keys',
   ...(data?.layers > 1 || !data?.custom ? ['Layers'] : []),
   ...(isV7() ? ['Hold-Chords'] : []),
+  ...(isV24() ? ['Ball gestures'] : []),
   ...(isV17() ? ['Motion'] : []),
   'Macros', 'Any',
   ...(data?.custom ? ['Test'] : []),
@@ -2645,6 +2655,65 @@ $('#hc-combos-tab').onclick = () => { hcCombos = true; drawHoldChords('combos');
 
 $('#hc-editor-tab').onclick = () => { hcCombos = false; drawHoldChords(); };
 $('#hc-mappings-tab').onclick = () => { hcCombos = false; drawHoldChords(true); refreshChordUse(); };
+
+// ---- Ball gestures: no button held (firmware v24+) ----
+const bgOn = i => !!vals.get(`id_ap_bg${i}_on`), bgKey = i => vals.get(`id_ap_bg${i}_key`) || 0;
+const practising = () => !!vals.get('id_ap_practice');
+// A wrong guess by the A+ would really click or delete.
+const bgRisky = code => { const k = code < 0x2000 ? code & 0xFF : code;
+  return (k >= 0xD1 && k <= 0xD8) || k === 0x2A || k === 0x4C || [v.DBL_CLICK, v.TPL_CLICK, 0x7E42, 0x7E4D, 0x7E4E, 0x7E50, 0x7E51, 0x7E57, 0x7E58, 0x7C00, 0x7C01, 0x7C03].includes(code); };
+const span = s => s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+const bgSwitch = (id, name, text) => el('label', { className: 'chip small' },
+  el('input', { type: 'checkbox', checked: !!vals.get(id), ariaLabel: name, onchange: guard(async e => {
+    const on = +e.target.checked;
+    await writeSetting(id, on); drawLiveMap(); drawBallGestures(); status(`Saved: ${name} ${on ? 'on' : 'off'}`);
+    document.querySelector(`#ballbox input[aria-label="${name}"]`)?.focus();
+  }) }), text ?? (vals.get(id) ? 'On' : 'Off'));
+const clearBallKey = guard(async i => {
+  const td = tdIdx(bgKey(i));
+  await writeSetting(`id_ap_bg${i}_key`, 0);
+  await freeTdIfUnused(td);
+  buildSettings(); draw(); status(`Cleared: ${v.BALL_GESTURES[i].name}`);
+});
+let practiceTimer = 0;
+const showPractice = guard(async () => {
+  clearTimeout(practiceTimer);
+  const d = dev;
+  if (page !== 'Ball gestures' || !d || !practising()) return;
+  const p = await v.readPractice(d);
+  if (dev !== d || page !== 'Ball gestures' || !practising()) return;
+  p.counts.forEach((n, i) => { const c = $(`#bg-count-${i}`); c.textContent = `${n.toLocaleString()}×`; c.classList.toggle('on', p.last === i); });
+  $('#practice-info').textContent = `Counting for ${span(p.seconds)}. ` + (p.last < 0 ? 'Nothing seen yet.' : `Last seen: ${v.BALL_GESTURES[p.last].name}, ${span(p.ago)} ago.`);
+  practiceTimer = setTimeout(showPractice, 1000);
+});
+function drawBallGestures() {
+  const on = practising();
+  $('#ballbox').replaceChildren(
+    el('p', { className: 'muted small', textContent: 'Roll the ball without holding a button. Rest it for a moment first, then do the gesture in one go. Everything is off until you turn it on. Gestures wait while you hold a button, drag scroll, turn a knob, or use sniper, click lock or cruise scroll.' }),
+    el('div', { className: 'combo-card' + (on ? ' editing' : '') },
+      el('div', { className: 'row' }, el('b', { textContent: 'Practice mode' }), bgSwitch('id_ap_practice', 'Practice mode')),
+      mutedText('Counts all eight gestures, switched on or not, and does nothing else: no keys, no scrolling. Close this page, mouse normally for a few hours, then come back and read the counts. That shows which gestures you set off by accident. The counts are lost when the A+ is unplugged. Practice mode stays on.'),
+      on ? el('div', { className: 'row' }, el('span', { id: 'practice-info', className: 'small', role: 'status', textContent: 'Reading counts…' }),
+        el('button', { className: 'small', textContent: 'Reset counts', onclick: guard(async () => { await v.resetPractice(dev); await showPractice(); status('Practice counts reset.'); }) })) : ''),
+    ...v.BALL_GESTURES.map((g, i) => {
+      const key = bgKey(i);
+      return el('div', { className: 'combo-card' },
+        el('div', { className: 'row' },
+          el('b', { textContent: g.name }),
+          el('span', { className: 'row', style: 'gap:6px;flex:none' },
+            on ? el('span', { id: `bg-count-${i}`, className: 'badge bg-count', textContent: '…' }) : '',
+            el('button', { className: 'small', title: key ? v.tipOf(key) : '', ariaLabel: `Key for ${g.name}`, textContent: key ? hcOutText(key) : 'Pick key',
+              onclick: () => startPick(findItem(`id_ap_bg${i}_key`), g.name, 'Ball gestures', { accept: c => c !== 1 }) }),
+            key ? delButton(`Clear the key for ${g.name}`, () => clearBallKey(i)) : '',
+            bgSwitch(`id_ap_bg${i}_on`, g.name))),
+        mutedText(g.how),
+        bgOn(i) && !key ? errText('On, but it has no key yet.') : bgRisky(key) ? errText(`Set off by accident, this would really send ${v.labelOf(key)}. A harmless key is safer here.`) : '');
+    }),
+    el('div', { className: 'combo-card' },
+      el('div', { className: 'row' }, el('b', { textContent: 'Circle to scroll' }), bgSwitch('id_ap_circle_scroll', 'Circle to scroll')),
+      mutedText('Keep circling after the second circle and the page scrolls, 12 steps per circle: clockwise down, counterclockwise up. The pointer stands still meanwhile. Stop, or roll straight, and it moves again. While this is on, a double circle sends its key when the ball stops instead of right away.')));
+  showPractice();
+}
 
 // ---- Hold-Chords tab: host modes, nested sub-hosts, button & knob chords, Deferred drag ----
 const mirrorToggle = text => el('label', { className: 'chip small' },

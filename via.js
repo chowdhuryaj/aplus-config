@@ -116,6 +116,17 @@ const CLICK_KEYS = [[DBL_CLICK, 'AP_DBLCLK', 'Double click', 'Double left click:
 let byCode, byName;
 export const TD_COUNT = 16;
 export const COMBO_COUNT = 28; // every pair of the 8 buttons
+// Free-ball gestures (firmware v24+), in the order of BG_* in aplus_gesture.h. Sizes are ball surface, not pixels.
+export const BALL_GESTURES = [
+  { name: 'Double circle, clockwise', short: '2× circle ↻', how: 'Roll two quick circles in a row, clockwise. About a second for both.' },
+  { name: 'Double circle, counterclockwise', short: '2× circle ↺', how: 'The same, the other way round.' },
+  { name: 'Up-down wiggle', short: 'Wiggle ↕', how: 'Shake the ball up and down, 4 or 5 quick strokes.' },
+  { name: 'Side-to-side wiggle', short: 'Wiggle ↔', how: 'Shake the ball left and right, 4 or 5 quick strokes. Shaking the pointer to find it looks the same, so expect that to fire it too.' },
+  { name: 'Up and back, twice', short: '2× ↑ and back', how: 'Flick up and back to where you started, twice, then stop.' },
+  { name: 'Down and back, twice', short: '2× ↓ and back', how: 'Flick down and back to where you started, twice, then stop.' },
+  { name: 'Left and back, twice', short: '2× ← and back', how: 'Flick left and back to where you started, twice, then stop.' },
+  { name: 'Right and back, twice', short: '2× → and back', how: 'Flick right and back to where you started, twice, then stop.' },
+];
 export const HC_COUNT = 128, HOST_COUNT = 8, COLOUR_COUNT = 8, HC_UNUSED = 255;
 // Direct RMB waits for release or motion. A Tap Dance still owns its own timing.
 export const rightClickOnRelease = (version, code) => version >= 19 && code === 0xD2;
@@ -223,6 +234,7 @@ export function tdRefCount(keymap, vals, i) {
     const get = getter(vals);
     for (let j = 0; j < HC_COUNT; j++) if (get(`id_ap_hc${j}_out`) === code) n++;
     for (let j = 0; j < COMBO_COUNT; j++) if (get(`id_ap_pair${j}_out`) === code) n++;
+    for (let j = 0; j < BALL_GESTURES.length; j++) if (get(`id_ap_bg${j}_key`) === code) n++;
   }
   return n;
 }
@@ -693,6 +705,14 @@ export async function readChordUse(dev) {
 export const stampChordUse = dev => check(dev, [7, 0, 168, 1, ...u32(nowSec())]);
 export const resetChordUse = dev => check(dev, [7, 0, 168, 0, ...u32(nowSec())]);
 
+// ---- Ball gesture practice counts (firmware v24+): in the A+'s memory until it is unplugged. Not a setting, not in backups. ----
+// {counts: [per gesture], last: gesture or -1, seconds: since counting began, ago: seconds since the last one}
+export async function readPractice(dev) {
+  const d = (await check(dev, [8, 0, 174])).slice(3), n = (i, len) => d.slice(i, i + len).reduce((a, b) => a * 256 + b, 0);
+  return { counts: BALL_GESTURES.map((_, i) => n(2 * i, 2)), last: d[16] < BALL_GESTURES.length ? d[16] : -1, seconds: n(17, 4), ago: n(21, 4) };
+}
+export const resetPractice = dev => check(dev, [7, 0, 174, 0]);
+
 // ---- Full backup: keymap, macros and every custom setting in one JSON file ----
 export const BACKUP_FORMAT = 'aplus-config-backup', BACKUP_VERSION = 1;
 // Info-only rows are never saved or written.
@@ -808,7 +828,7 @@ export class FakeAPlus {
   constructor({ custom = false } = {}) {
     this.custom = custom;
     this.values = new Map(); // custom settings by "channel,id,index bytes", as the firmware keys them
-    if (custom) { // v23 defaults (keymap.c, aplus_dynamic.c, ploopy_via.h)
+    if (custom) { // v24 defaults (keymap.c, aplus_dynamic.c, ploopy_via.h)
       const set = (key, ...b) => this.values.set(key, b);
       set('0,1', 0); // active DPI preset
       set('0,28', 1); // drag scroll ends on click
@@ -820,11 +840,13 @@ export class FakeAPlus {
       set('0,123', 2); set('0,124', 1); // div_v=2, div_h=1
       set('0,125', 0, 240); set('0,126', 0, 240); // lowres_tick=240, key_tick=240
       set('0,127', 0); set('0,128', 0); // invert_l/r
-      set('0,130', 23);
+      set('0,130', 24);
       set('0,162', 0);
       set('0,166', 0); // Host OS auto
       set('0,167', 60); // cruise scroll stops after 60 s
       set('0,170', 40); // combo window
+      set('0,172', 0); set('0,173', 0); // circle to scroll, practice mode
+      this.practice = { counts: BALL_GESTURES.map(() => 0), last: 255, since: Date.now(), at: 0 };
       this.chordUse = { since: 0, uses: Array(HC_COUNT).fill(0), changed: Array(HC_COUNT).fill(false) };
       for (const slot of [0,1]) motionPresets.Linear.forEach((n,i) => set(`0,163,${slot},${i}`, n));
       set('0,131', 0); // drag_lines
@@ -848,7 +870,7 @@ export class FakeAPlus {
       set('0,23', 32); set('0,24', 32); set('0,22', 1); // dragscroll divisors & invert_v
     }
     this.keymap = this.defaults();
-    this.macro = new Uint8Array(custom ? 2591 : 3907); // matches v22 ELF nvm_dynamic_keymap_macro_size (0x0A1F)
+    this.macro = new Uint8Array(custom ? 2569 : 3907); // matches v24 ELF nvm_dynamic_keymap_macro_size (0x0A09)
     this.pressed = 0;
   }
   defaults() {
@@ -863,7 +885,7 @@ export class FakeAPlus {
     ];
   }
   // Index bytes after the value id: tap dance / hold-chord fields [slot, field], host / colour / DPI [slot].
-  static indexBytes(id) { return id === 140 || id === 151 || id === 163 || id === 169 ? 2 : id === 143 || id === 152 || id === 31 ? 1 : 0; }
+  static indexBytes(id) { return id === 140 || id === 151 || id === 163 || id === 169 || id === 171 ? 2 : id === 143 || id === 152 || id === 31 ? 1 : 0; }
   // keymap byte n (as in 0x12/0x13): which layer, key index and half of the code
   at(n) { const per = this.keymap[0].length * 2; return [this.keymap[n / per | 0], n % per >> 1, !(n & 1)]; }
   async cmd(req) {
@@ -920,12 +942,19 @@ export class FakeAPlus {
           }
           break;
         }
+        if (a === 0 && b === 174) {
+          const p = this.practice, s = ms => Math.floor((Date.now() - ms) / 1000);
+          if (id === 7) Object.assign(p, { counts: BALL_GESTURES.map(() => 0), last: 255, since: Date.now() });
+          if (id === 8) r.set([...p.counts.flatMap(n => [n >> 8, n & 255]), p.last, ...u32(s(p.since)), ...u32(p.last < 255 ? s(p.at) : 0)], 3);
+          break;
+        }
         const n = FakeAPlus.indexBytes(b), key = [...req.slice(1, 3 + n)].join(','); // [channel, id, ...index bytes]
         if (id === 0x08 && a === 0 && b === 232) { r[3] = 0; r[4] = 24; break; }
         if (id === 0x07 && b === 151) { // an edited chord starts counting from zero
           const w = req[4] === 1 || req[4] === 3 ? 2 : 1, old = this.values.get(key) ?? [0, 0];
           if ([...req.slice(5, 5 + w)].some((x, i) => x !== old[i])) { this.chordUse.uses[c] = 0; this.chordUse.changed[c] = true; }
         }
+        if (id === 0x07 && b === 173 && c && !this.values.get(key)[0]) await this.cmd([7, 0, 174]); // practice starts from zero
         if (id === 0x07) this.values.set(key, [...req.slice(3 + n)]);
         if (id === 0x08) r.set(this.values.get(key) ?? [], 3 + n); // get: value follows the index bytes
         break;
