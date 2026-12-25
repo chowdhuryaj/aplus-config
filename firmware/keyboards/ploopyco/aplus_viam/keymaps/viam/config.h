@@ -11,6 +11,13 @@
 // Bump on any EEPROM layout change that ap_upgrade() does not migrate: QMK then reads zeros, the A+ magic fails and defaults load.
 #define EECONFIG_USER_DATA_VERSION 0xA7000009
 
+// v22: the last 376 bytes hold the combos (88 B) and the chord counter (288 B), so macros end earlier
+// (2,967 -> 2,591 B). Nothing else moves.
+// The counter leaves the very last byte at 0: v21 and older ignore every macro if it is not.
+#define AP_COMBO_ADDR 3720
+#define AP_COUNT_ADDR 3808
+#define DYNAMIC_KEYMAP_EEPROM_MAX_ADDR (AP_COMBO_ADDR - 1)
+
 #define TAPPING_TERM_PER_KEY // per-slot timing for TD(1..16)
 
 #define BETTER_DRAGSCROLL_TAPDANCE

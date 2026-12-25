@@ -11,7 +11,7 @@ cat > "$tmp/test.c" <<'C'
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
-typedef struct {int x,y;} report_mouse_t;
+typedef struct {int x,y; uint8_t buttons;} report_mouse_t;
 typedef struct {int col,row;} pos;
 typedef struct {struct {pos key; int type,time; bool pressed;} event; int keycode;} keyrecord_t;
 typedef struct {bool pressed,finished; int count;} tap_dance_state_t;
@@ -48,6 +48,20 @@ void action_tapping_process(keyrecord_t r){assert(events<16);sent[events++]=r;}
 static tap_dance_state_t dance;
 tap_dance_state_t *tap_dance_get_state(int idx){assert(idx==3);return &dance;}
 void preprocess_tap_dance(int kc,keyrecord_t *r){assert(r->event.pressed);dance.finished=true;}
+// Click Lock and cruise scroll are tested in test_v22.sh. No mouse button reaches the report here.
+bool ap_cruise_stop(void){return false;}
+enum {MS_BTN1=209};
+#define IS_MOUSEKEY_BUTTON(k) ((k)>=MS_BTN1 && (k)<=MS_BTN1+7)
+static report_mouse_t pointing_device_get_report(void){return (report_mouse_t){0};}
+static void pointing_device_set_report(report_mouse_t r){(void)r;}
+static void pointing_device_send(void){}
+static uint8_t pointing_device_handle_buttons(uint8_t b,bool on,int i){(void)on;(void)i;return b;}
+static void mousekey_on(int k){(void)k;}
+static void mousekey_off(int k){(void)k;}
+static void register_code(int k){(void)k;assert(0);}
+static void unregister_code(int k){(void)k;assert(0);}
+#define keypos_t pos
+static uint16_t keymap_key_to_keycode(int l,pos p){(void)l;(void)p;return 0;}
 #include "hosts.inc"
 
 static bool button(int col, int code, bool down) {

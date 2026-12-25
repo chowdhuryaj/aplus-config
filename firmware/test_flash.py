@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flash  # noqa: E402
 
 KEYMAP_SIZE = 1 * flash.CUSTOM_ROWS * flash.COLS * 2  # custom firmware v11+: 1 layer x 2 rows = 32 bytes
-MACRO_SIZE = 2967
+MACRO_SIZE = 2591
 
 
 class FakeAPlus:
@@ -205,6 +205,16 @@ class RestoreTests(FlashCase):
         self.assertEqual(flash.main(["--restore"]), 0)
         self.assertEqual(list(self.aplus.keymap), self.new["keymap_bytes"])
         self.assertEqual(bytes(self.aplus.macros[:3]), b"yo\0")
+
+    def test_macros_that_no_longer_fit_are_reported(self) -> None:
+        # v22 has less macro space than v20/v21. A backup rounded up to whole chunks must still fit.
+        text = list(b"x" * (MACRO_SIZE - 16)) + [0] * 16
+        fits = self.write_backup("fits.json", backup_of(self.aplus, macro_bytes=text + [7] * 9))
+        self.assertTrue(flash.restore_file(fits, log=lambda _: None))
+        self.assertEqual(list(self.aplus.macros), text)
+        big = self.write_backup("big.json", backup_of(self.aplus, macro_bytes=[120] + text))
+        with self.assertRaisesRegex(RuntimeError, "not the macros: they need 2592 bytes"):
+            flash.restore_file(big, log=lambda _: None)
 
     def test_restore_with_a_file_uses_that_file(self) -> None:
         self.assertEqual(flash.main(["--restore", str(self.old_path)]), 0)

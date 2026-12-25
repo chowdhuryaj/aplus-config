@@ -111,16 +111,16 @@ assert.equal(v.encodeMacros(d.macros).length, v.encodeMacros(texts).length);
 await assert.rejects(v.writeMacros(dev, ['y'.repeat(4000)], d.macroSize));
 await assert.rejects(v.check(dev, [0x14, 0, 0, 0]));
 
-// custom v21 firmware: detection, 1 flat layer, 2 rows (row 0 buttons, row 1 knobs), 2967 B macros
+// custom v22 firmware: detection, 1 flat layer, 2 rows (row 0 buttons, row 1 knobs), 2591 B macros
 const cdev = new v.FakeAPlus({ custom: true });
 assert.equal(await v.detectCustom(cdev), 24);
-assert.equal(await v.detectVersion(cdev), 21);
+assert.equal(await v.detectVersion(cdev), 22);
 assert.equal(await v.detectCustom(dev), 0);
 let c = await v.readDevice(cdev);
 assert.equal(c.custom, true);
 assert.equal(c.layers, 1);
 assert.equal(c.rows, 2);
-assert.equal(c.macroSize, 2967);
+assert.equal(c.macroSize, 2591);
 assert.deepEqual(c.keymap, [[0xD1, 0xD4, 0xD5, 0x5700, 0xD2, 0xD3, 0xA8, 0x7E00, 0xD9, 0xDA, 0xDB, 0xDC, 0, 0, 0, 0]]);
 await v.writeKey(cdev, 0, 1, 2, 0x0106);
 await v.writeKey(cdev, 0, 0, 3, 0x0107);
@@ -139,7 +139,7 @@ assert.equal(v.nameOf(0x7E41), 'OS_PASTE');
 assert.equal(v.parseKeycode('OS_COPY'), 0x7E40);
 assert.equal(v.labelOf(0x5700), 'Drag scroll');
 assert.equal(v.KEYS.filter(k => k.group === 'OS').length, 2 + 30); // OS_DESK_NEXT/PREV + OS_*
-assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 5 + 1 + 1 + 16); // DPI, SnpA Mo/Tg, AP_HAND, AP_LED, TD(0), AP_SCROLL_MODE, TD(1..16)
+assert.equal(v.KEYS.filter(k => k.group === 'Ploopy').length, 5 + 1 + 1 + 1 + 1 + 2 + 16); // DPI, SnpA Mo/Tg, AP_HAND, AP_LED, TD(0), AP_SCROLL_MODE, AP_CLICK_LOCK, AP_CRUISE, AP_DBLCLK, AP_TPLCLK, TD(1..16)
 assert.ok(v.KEYS.filter(k => k.group === 'Ploopy').every(k => !k.name.startsWith('OS_')));
 for (const n of [...Array.from({ length: 6 }, (_, i) => i + 1), ...Array.from({ length: 19 }, (_, i) => i + 9)]) {
   assert.ok(!v.KEYS.some(k => k.code === 0x7E00 + n), `retired slot ${n} hidden`);
@@ -148,6 +148,17 @@ assert.equal(v.parseKeycode('AP_SCROLL_MODE'), 0x7E5E);
 assert.equal(v.nameOf(0x7E5E), 'AP_SCROLL_MODE');
 assert.equal(v.labelOf(0x7E5E), 'Scroll mode');
 assert.equal(v.KEYS.find(k => k.code === 0x7E5E)?.group, 'Ploopy');
+assert.equal(v.parseKeycode('AP_CLICK_LOCK'), v.CLICK_LOCK);
+assert.equal(v.nameOf(v.CLICK_LOCK), 'AP_CLICK_LOCK');
+assert.equal(v.isOsKeycode(v.CLICK_LOCK), false);
+assert.equal(v.parseKeycode('AP_CRUISE'), v.CRUISE);
+assert.equal(v.tdSupports(v.CRUISE, 21), false);
+assert.equal(v.tdSupports(v.CRUISE, 22), true);
+for (const [name, code] of [['AP_DBLCLK', v.DBL_CLICK], ['AP_TPLCLK', v.TPL_CLICK]]) {
+  assert.equal(v.parseKeycode(name), code);
+  assert.deepEqual([v.tdSupports(code, 21), v.tdSupports(code, 22), v.tdSupports(v.TPL_CLICK + 1, 22)], [false, true, false]);
+}
+assert.match(await fs.readFile(new URL('./firmware/keyboards/ploopyco/aplus_viam/keymaps/viam/aplus_dynamic.h', import.meta.url), 'utf8'), /#define AP_CLICK_LOCK +0x7E5F/);
 assert.deepEqual(['OS_ZOOM_IN', 'OS_ZOOM_OUT', 'OS_ZOOM_RST'].map(v.parseKeycode), [0x7E47, 0x7E48, 0x7E49]);
 assert.deepEqual(['OS_APP_NEXT', 'OS_APP_PREV'].map(v.parseKeycode), [0x7E45, 0x7E46]);
 const osNames = keymapC.match(/OS_COPY = QK_USER_0,[\s\S]*?OS_SEL_LINE_R,/)[0].replace(' = QK_USER_0', '').match(/OS_\w+/g);
@@ -172,6 +183,8 @@ assert.equal(v.tdSupports(0x5222, 10), true);
 assert.equal(v.tdSupports(0x7E5E, 10), true);
 assert.equal(v.tdSupports(0x7E5E, 9), false);
 assert.equal(v.tdSupports(0x7700, 7), false);
+assert.equal(v.tdSupports(v.CLICK_LOCK, 21), false);
+assert.equal(v.tdSupports(v.CLICK_LOCK, 22), true);
 
 // stock key names unaffected
 v.useFirmware(false);
@@ -251,7 +264,7 @@ for (const gone of [11, 12, 13, 14, 19, 20, 25, 26, 27, 29, 42, 61, 62, 63, 64, 
   129, 134, 135, 136, 137, 138, 141, 142, 146, 147, 148, 149, 150, 230, 231, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 250, 251]) {
   assert.ok(!ids.has(gone), `retired id ${gone}`);
 }
-for (const kept of [1, 4, 5, 6, 7, 21, 22, 23, 24, 28, 31, 41, 51, 88, 120, 121, 122, 123, 124, 125, 126, 127, 128, 130, 131, 132, 133, 139, 140, 143, 144, 145, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 166]) {
+for (const kept of [1, 4, 5, 6, 7, 21, 22, 23, 24, 28, 31, 41, 51, 88, 120, 121, 122, 123, 124, 125, 126, 127, 128, 130, 131, 132, 133, 139, 140, 143, 144, 145, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 166, 167, 169, 170]) {
   assert.ok(ids.has(kept), `expected id ${kept}`);
 }
 assert.ok(!items.some(it => /_layer$/.test(it.content[0])), 'no layer scope items in v15');
@@ -290,7 +303,7 @@ for (const name of collapse) assert.ok(labels.has(name), `COLLAPSE_SECS: no sect
 {
   const f = new v.FakeAPlus({ custom: true });
   for (const it of items) await v.readItem(f, it);
-  assert.equal(await v.readItem(f, item('id_ap_version')), 21);
+  assert.equal(await v.readItem(f, item('id_ap_version')), 22);
   assert.equal(await v.readItem(f, item('id_ap_led_flags')), 0x1F);
   assert.equal(await v.readItem(f, item('id_ap_mac_pace')), 45);
   assert.equal(await v.readItem(f, item('id_ap_host_os')), 0);
@@ -343,7 +356,7 @@ assert.deepEqual(v.unpackHostCfg(45), { mode: 1, liveRelease: true, ballAction: 
   const src = new v.FakeAPlus({ custom: true }), dst = new v.FakeAPlus({ custom: true });
   const want = {
     id_ap_motion_active: 1, id_ap_motion1_stability: 70, id_ap_motion0_knobBoost: 30,
-    id_ap_ds_timeout: 45, id_ap_led_flags: 0x15, id_ap_combo_mirror: 0, id_ap_col7: 0x1122,
+    id_ap_ds_timeout: 45, id_ap_cruise_limit: 0, id_ap_pair_term: 55, id_ap_pair27_btns: 0x82, id_ap_pair27_out: 0x5703, id_ap_led_flags: 0x15, id_ap_combo_mirror: 0, id_ap_col7: 0x1122,
     id_ap_mac_pace: 20, id_ap_lowres_tick: 120, id_ap_hc_move_thresh: 12, id_ap_hc_unblock_ms: 450, id_ap_hc_hold_term: 185,
     id_ap_hc_ball_thresh: 75,
     id_ap_hc_ball_rate_min: 3, id_ap_hc_ball_rate_max: 40,
@@ -546,7 +559,7 @@ assert.equal(v.ballRepeatRate(1001, { rateMin: 10, rateMax: 30, speedLow: 1000, 
     return v.settingsSnapshot(def.menus,vals);
   };
   const before = await read();
-  assert.equal(Object.keys(before).length,680);
+  assert.equal(Object.keys(before).length,738);
   for (const slot of [0,1]) v.motionFields.forEach(([, ,lo,hi],i) => {
     const it=item(v.motionId(slot,i));
     assert.deepEqual(it.options,[lo,hi]);
@@ -554,7 +567,7 @@ assert.equal(v.ballRepeatRate(1001, { rateMin: 10, rateMax: 30, speedLow: 1000, 
     assert.deepEqual(it.content.slice(1),[0,163,slot,i]);
   });
   const old = new Map([['id_ap_version',16]]);
-  assert.equal(v.settingsPlan(def.menus,before,old).skipped,414);
+  assert.equal(v.settingsPlan(def.menus,before,old).skipped,472);
   assert.equal((await v.setMotion(f,1,1,pip)).preview,true);
   assert.deepEqual(await read(),before);
   assert.deepEqual((await v.setMotion(f,0)).profile,v.motionPresets.Linear);
@@ -586,5 +599,36 @@ assert.equal(v.ballRepeatRate(1001, { rateMin: 10, rateMax: 30, speedLow: 1000, 
     assert.equal(p[5],0);
     assert.equal(v.motionGain(p,0),v.motionGain(p,10000));
   }
+}
+// v22 combos: which pairs a Hold-Chord already owns, and tap dance references
+{
+  const c = (i, hold, sub, triggers, out = 5) => ({ [`id_ap_hc${i}_hold`]: hold, [`id_ap_hc${i}_sub`]: sub, [`id_ap_hc${i}_triggers`]: triggers, [`id_ap_hc${i}_out`]: out });
+  const vals = { ...c(3, 0, 0, 1 << 1), ...c(4, 4, 1 << 2, 1 << 3), ...c(5, 5, 0, 0x100), ...c(6, 5, 0, 1 << 6, 0), ...c(7, 6, 0, 1 << 7 | 1 << 2) };
+  for (const [a, b, want] of [[0, 1, 3], [1, 0, 3], [4, 2, 4], [2, 4, 4], [4, 3, -1], [2, 3, -1], [5, 0, -1], [5, 6, -1], [6, 7, 7], [2, 6, 7], [2, 7, -1]])
+    assert.equal(v.chordOnPair(vals, a, b), want, `pair ${a}+${b}`);
+  assert.equal(v.tdRefCount([], { id_ap_pair27_out: 0x5703 }, 2), 1);
+}
+// v22 chord counter: read, start date, edit, reset
+{
+  const f = new v.FakeAPlus({ custom: true });
+  let use = await v.readChordUse(f);
+  assert.equal(use.since, null);
+  assert.equal(use.uses.length, 128);
+  f.chordUse.uses[0] = 7; f.chordUse.uses[12] = 300; f.chordUse.uses[127] = 65535;
+  await v.stampChordUse(f);
+  use = await v.readChordUse(f);
+  assert.ok(Math.abs(use.since - Date.now()) < 5000);
+  assert.deepEqual([use.uses[0], use.uses[12], use.uses[126], use.uses[127]], [7, 300, 0, 65535]);
+  await v.writeItem(f, item('id_ap_hc12_out'), 5);
+  use = await v.readChordUse(f);
+  assert.deepEqual([use.uses[12], use.changed[12], use.changed[11]], [0, true, false]);
+  await v.writeItem(f, item('id_ap_hc12_out'), 5); // same value: nothing changed
+  f.chordUse.uses[12] = 4;
+  await v.writeItem(f, item('id_ap_hc12_out'), 5);
+  assert.equal((await v.readChordUse(f)).uses[12], 4);
+  await v.resetChordUse(f);
+  use = await v.readChordUse(f);
+  assert.ok(use.uses.every(n => !n) && use.changed.every(c => !c));
+  assert.ok(!Object.keys(v.settingsSnapshot(def.menus, new Map())).some(k => /count/.test(k)), 'counts stay out of backups');
 }
 console.log('ok');

@@ -1,6 +1,6 @@
-/* Ploopy A+ v21: 1 flat layer, 128 Nested Hold-Chords (incl. push-and-turn knobs, 4-way ball gestures with movement-rate repeat curve, and Deferred drag),
+/* Ploopy A+ v22: Click Lock, cruise scroll, chord counter, 1 flat layer, 128 Nested Hold-Chords (incl. push-and-turn knobs, 4-way ball gestures with movement-rate repeat curve, and Deferred drag),
  * 16 Tap Dances, TD(0) drag scroll, cross-platform knob scrolling, left-hand mirror, and 8 LED colours.
- * Simultaneous combos removed in v14.
+ * Combos of two buttons, double and triple click keys (v22).
  * Copyright 2023 Colin Lam (Ploopy Corporation), 2025 Plodah, 2026 AJ.
  * GPL-2.0-or-later.
  *
@@ -44,6 +44,7 @@ enum user_keycodes {
     OS_DEL_WORD, OS_BSPC_WORD, OS_SEL_WORD, OS_WORD_LEFT, OS_WORD_RIGHT, OS_SEL_WORD_L, OS_SEL_WORD_R,
     OS_DEL_LINE, OS_BSPC_LINE, OS_SEL_LINE, OS_LINE_START, OS_LINE_END, OS_SEL_LINE_L, OS_SEL_LINE_R,
     AP_SCROLL_MODE,
+    // 0x7E5F-0x7E62: AP_CLICK_LOCK, AP_CRUISE, AP_DBLCLK, AP_TPLCLK (aplus_dynamic.h)
 };
 _Static_assert((uint16_t)OS_SEL_LINE_R == 0x7E5D, "OS keycode table out of sync with via.js");
 _Static_assert((uint16_t)AP_SCROLL_MODE == 0x7E5E, "AP_SCROLL_MODE out of sync with via.js");
@@ -104,6 +105,7 @@ static void blink(uint8_t times) {
 
 #include "aplus_dynamic.h"
 #include "aplus_motion.h"
+_Static_assert((uint16_t)AP_CLICK_LOCK == (uint16_t)AP_SCROLL_MODE + 1, "AP_CLICK_LOCK overlaps another key");
 _Static_assert(APLUS_DYN_OFFSET + sizeof(ap_dyn_t) <= AP_MOTION_OFFSET, "profile overlap");
 
 static void set_seg(rgblight_segment_t *seg, uint8_t i) {
@@ -151,8 +153,10 @@ typedef struct PACKED {
     // v21, no cfg_rev bump: this byte was never written, so it reads 0 (Auto). v20 treats a newer
     // cfg_rev as 0 and re-runs dyn_grow(), which would wipe Hold-Chords 32+ after a rollback.
     uint8_t  host_os;         // AP_OS_*: overrides detected_host_os()
+    uint8_t  cruise_limit;    // v22: seconds XOR 60, so the unwritten 0 reads as the 60 s default. 0 s = no limit
 } aplus_config_t;
-_Static_assert(sizeof(aplus_config_t) == 29, "append new fields; bump APLUS_CFG_REV if 0 is not their default");
+#define CRUISE_LIMIT_DEFAULT 60
+_Static_assert(sizeof(aplus_config_t) == 30, "append new fields; bump APLUS_CFG_REV if 0 is not their default");
 _Static_assert(sizeof(via_ploopystuff_config) <= APLUS_EE_OFFSET, "plodah block overlaps A+ block");
 _Static_assert(APLUS_EE_OFFSET + sizeof(aplus_config_t) <= APLUS_DYN_OFFSET, "A+ block overlaps dynamic block");
 
@@ -185,12 +189,14 @@ enum {
     id_ap_hc_ball_speed_high,
     id_ap_hc_ball_rate_curve,
     id_ap_host_os = 166,     // 162-165: motion (aplus_motion.c)
+    id_ap_cruise_limit,      // 168: chord counter (aplus_dynamic.c)
 };
-#define APLUS_FW_VERSION 21
+#define APLUS_FW_VERSION 22
 #define APLUS_CFG_REV 4
 
 static uint32_t ap_activity; // last ball motion or key event
 static uint32_t ap_motion_t; // last ball motion
+static uint32_t ap_scroll_t; // last scroll sent
 static bool     ap_moved;    // ball moved since the last housekeeping pass (USB remote wakeup)
 
 static void ap_save(void) {
@@ -315,6 +321,7 @@ void aplus_via_set(uint8_t id, uint8_t *d) {
         case id_ap_hc_ball_speed_high: ap.ball_speed_high = MIN(MAX(u16(d), 200), 8000); break;
         case id_ap_hc_ball_rate_curve: ap.ball_rate_curve = MIN(MAX(d[0], 5), 30); break;
         case id_ap_host_os: ap.host_os = MIN(d[0], AP_OS_PC); break;
+        case id_ap_cruise_limit: ap.cruise_limit = MIN(d[0], 240) ^ CRUISE_LIMIT_DEFAULT; break;
         default: return;
     }
     ap_save();
@@ -345,6 +352,7 @@ void aplus_via_get(uint8_t id, uint8_t *d) {
         case id_ap_hc_ball_speed_high: put16(d, ap.ball_speed_high); break;
         case id_ap_hc_ball_rate_curve: d[0] = ap.ball_rate_curve; break;
         case id_ap_host_os: d[0] = ap.host_os; break;
+        case id_ap_cruise_limit: d[0] = ap.cruise_limit ^ CRUISE_LIMIT_DEFAULT; break;
         case id_ap_version: d[0] = APLUS_FW_VERSION; break;
         case 0: d[0] = VIA_FIRMWARE_VERSION; break;
     }
@@ -390,6 +398,7 @@ void ap_hc_drag_set(bool on) {
 }
 
 static void ap_toggle_scroll_mode(void);
+static void ap_cruise_toggle(void);
 
 // Custom keys supported inside tap dance slots (aplus_dynamic.c).
 bool ap_td_custom(uint16_t kc, bool down, bool held) {
@@ -402,6 +411,18 @@ bool ap_td_custom(uint16_t kc, bool down, bool held) {
     if (down) better_dragscroll_end_on_keypress();
     if (kc == AP_SCROLL_MODE) {
         if (down) ap_toggle_scroll_mode();
+        return true;
+    }
+    if (kc == AP_CLICK_LOCK) {
+        if (down) ap_click_lock();
+        return true;
+    }
+    if (kc == AP_CRUISE) {
+        if (down) ap_cruise_toggle();
+        return true;
+    }
+    if (kc == AP_DBLCLK || kc == AP_TPLCLK) {
+        if (down) ap_multi_click(kc == AP_DBLCLK ? 2 : 3);
         return true;
     }
     return ap_os_exec(kc, down);
@@ -580,6 +601,16 @@ bool process_record_aplus(uint16_t keycode, keyrecord_t *record) {
         case AP_SCROLL_MODE:
             if (down) ap_toggle_scroll_mode();
             return false;
+        case AP_CLICK_LOCK:
+            if (down) ap_click_lock();
+            return false;
+        case AP_CRUISE:
+            if (down) ap_cruise_toggle();
+            return false;
+        case AP_DBLCLK:
+        case AP_TPLCLK:
+            if (down) ap_multi_click(keycode == AP_DBLCLK ? 2 : 3);
+            return false;
         case MS_WHLU:
         case MS_WHLD:
         case MS_WHLL:
@@ -640,6 +671,65 @@ static void add_scroll(report_mouse_t *r, uint16_t kc, int16_t amount) {
     }
 }
 
+/* ---------- Cruise scroll: a knob sets a steady scroll speed, any button press stops it ----------
+ * Always whole notches at an even pace, whatever the smooth scrolling setting: PACS viewers step one image per notch.
+ * The stop on a press lives in ap_hc_pre_process(), so that press never clicks. */
+#define CRUISE_STEP 240 // knob travel per speed step: 15°
+static const uint8_t cruise_rate[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 20, 26, 32, 40, 50, 60}; // half notches per second
+static bool     cruise_on;
+static int8_t   cruise_level;  // index into cruise_rate, negative = up
+static uint16_t cruise_pos[2]; // knob angle at the last step
+static uint32_t cruise_sent_t; // when the last notch was due
+static uint32_t cruise_turn_t; // last speed change, for the time limit
+
+bool ap_cruise_stop(void) {
+    bool was  = cruise_on;
+    cruise_on = false;
+    return was;
+}
+
+static void ap_cruise_toggle(void) {
+    if (ap_cruise_stop()) return;
+    cruise_on     = true;
+    cruise_level  = 0;
+    for (uint8_t i = 0; i < 2; i++) cruise_pos[i] = wheels[i].position;
+    cruise_turn_t = timer_read32();
+}
+
+// Steps on the knob's real angle from a fixed point, not on summed movement: sensor noise on a resting knob
+// must not creep the speed up or restart the time limit.
+static void cruise_turn(uint8_t w, uint16_t raw, bool inv) {
+    int16_t d = calculate_wheel_delta(raw, cruise_pos[w]);
+    if (inv) d = -d;
+    int8_t dir = d > 0 ? 1 : -1;
+    if (abs(cruise_level + dir) >= (int)ARRAY_SIZE(cruise_rate)) {
+        cruise_pos[w] = raw; // already at full speed: turning back responds without unwinding the extra travel
+        return;
+    }
+    if (abs(d) < CRUISE_STEP) return;
+    cruise_pos[w] = (cruise_pos[w] + TMAG5273_MAX_SENSOR_VALUE + (inv ? -dir : dir) * CRUISE_STEP) % TMAG5273_MAX_SENSOR_VALUE;
+    if (!cruise_level) cruise_sent_t = timer_read32() - 2000; // leaving zero scrolls one notch right away
+    cruise_level += dir;
+    cruise_turn_t = timer_read32();
+}
+
+static void cruise_task(report_mouse_t *r) {
+    if (!cruise_on) return;
+    uint8_t limit = ap.cruise_limit ^ CRUISE_LIMIT_DEFAULT;
+    if (limit && timer_elapsed32(cruise_turn_t) >= limit * 1000UL) {
+        ap_cruise_stop();
+        blink(1);
+        return;
+    }
+    if (!cruise_level) return;
+    uint32_t every = 2000 / cruise_rate[abs(cruise_level)];
+    if (!host_hires()) every = MAX(every, ap.mac_scroll_pace);
+    uint32_t e = timer_elapsed32(cruise_sent_t);
+    if (e < every) return;
+    cruise_sent_t = e < 2 * every ? cruise_sent_t + every : timer_read32(); // keeps the average pace, never catches up in a burst
+    r->v += cruise_level > 0 ? -notch() : notch();
+}
+
 static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
     wheel_t *wh  = &wheels[w];
     uint16_t raw = tmag5273_get_angle(wh->addr);
@@ -655,6 +745,18 @@ static void wheel_task(uint8_t w, report_mouse_t *r, uint32_t elapsed) {
     }
     bool inv = (w == 0 && ap.invert_l) || (w == 1 && ap.invert_r);
     if (inv) delta = -delta;
+
+    if (cruise_on) { // both knobs set the speed, ahead of their keys and Hold-Chords
+        wh->btn_down = matrix_is_on(0, 6 + w);
+        if (wh->btn_down) cruise_pos[w] = raw;
+        else cruise_turn(w, raw, inv);
+        // The knob's own key starts from rest afterwards.
+        wh->rest_pos = raw;
+        wh->resting  = true;
+        wh->last_kc  = KC_NO;
+        wh->last_dir = 0;
+        return;
+    }
 
     // Idle tracking: while resting, stay locked against ±2-3 Hall jitter; while active, track 6-count motion
     // so very slow deliberate turns keep scrolling, and re-anchor once after 200 ms quiet.
@@ -839,6 +941,8 @@ report_mouse_t pointing_device_task_aplus(report_mouse_t r) {
         wheel_task(0, &r, elapsed);
         wheel_task(1, &r, elapsed);
     }
+    cruise_task(&r);
+    if (r.v || r.h) ap_scroll_t = timer_read32();
     // Sync button bits in case a Smart unblock or Live early-release updated QMK's live report mid-task.
     r.buttons = pointing_device_get_report().buttons;
     return r;
@@ -899,6 +1003,30 @@ static void usb_wake_task(void) {
     if (USB_DRIVER.status & USB_GETSTATUS_REMOTE_WAKEUP_ENABLED) usbWakeupHost(&USB_DRIVER);
 }
 
+// Stop cruise scroll, click locks and running clicks when the computer suspends or resets USB. Releases cannot be
+// sent until USB is back, so send the button state again then.
+static void click_lock_usb_task(void) {
+    static bool resend;
+    if (USB_DRIVER.state != USB_ACTIVE) {
+        ap_cruise_stop();
+        ap_multi_click_cancel();
+        ap_click_unlock(0xFF);
+        resend = true;
+    } else if (resend) {
+        resend           = false;
+        report_mouse_t r = {.buttons = pointing_device_get_report().buttons};
+        host_mouse_send(&r);
+    }
+}
+
+// Reboot, bootloader and Clear EEPROM: let go before USB drops, in case a wireless adapter misses the disconnect.
+bool shutdown_user(bool jump_to_bootloader) {
+    ap_count_save();
+    bool clicking = ap_multi_click_cancel();
+    if (ap_click_unlock(0xFF) || clicking) wait_ms(20);
+    return true;
+}
+
 // A PMW3360 that browned out or lost its SROM answers with a bad signature; re-init it and restore settings.
 // Runs here, not in the pointing task: QMK skips that task entirely once the status is not SUCCESS.
 static void sensor_health_task(void) {
@@ -925,15 +1053,19 @@ static void sensor_health_task(void) {
 void ap_housekeeping(void) {
     motion_tick();
     usb_wake_task();
+    click_lock_usb_task();
+    ap_count_task(!cruise_on && !matrix_get_row(0) && !pointing_device_get_report().buttons &&
+                  timer_elapsed32(ap_activity) >= HEALTH_IDLE_MS && timer_elapsed32(ap_scroll_t) >= HEALTH_IDLE_MS);
     sensor_health_task();
     if (!aplus_ready) return;
     // Persistent action colours (priority is the RGB layer order)
-    rgb_layer_set(LED_DRAG, (ap.led_flags & LEDF_DRAG) && ds_state.enabled_bypress);
+    // Cruise scroll uses the drag scroll colour: blinking at zero, steady while it scrolls.
+    rgb_layer_set(LED_DRAG, (ap.led_flags & LEDF_DRAG) &&
+                                (ds_state.enabled_bypress || (cruise_on && (cruise_level || (timer_read32() & 512)))));
     rgb_layer_set(LED_SNIPER, (ap.led_flags & LEDF_SNIPER) && ds_state.sniper_a_enabled);
-    if (combo_flash_on && timer_elapsed32(combo_flash_t) >= COMBO_FLASH_MS) {
-        combo_flash_on = false;
-        rgblight_set_layer_state(LED_COMBO, false);
-    }
+    if (combo_flash_on && timer_elapsed32(combo_flash_t) >= COMBO_FLASH_MS) combo_flash_on = false;
+    // Stays lit while a click is locked. Cruise scroll shows instead if both are on.
+    rgb_layer_set(LED_COMBO, combo_flash_on || (ap_click_locked() && !cruise_on && (ap.led_flags & LEDF_COMBO)));
     hand_anim_task();
     if (alert_on) {
         uint32_t step = timer_elapsed32(alert_t) / ALERT_BLINK_MS;

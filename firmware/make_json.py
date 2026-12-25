@@ -104,6 +104,9 @@ menus = [
             t('Reverse left knob', 'id_ap_invert_l', 127),
             t('Reverse right knob', 'id_ap_invert_r', 128),
         ]},
+        {'label': 'Cruise scroll', 'showIf': '{id_ap_version} >= 22', 'content': [
+            r('Stops this many seconds after the last speed change (0 = no limit)', 'id_ap_cruise_limit', 167, 0, 240),
+        ]},
         {'label': 'About', 'content': [
             r('A+ firmware version (info only)', 'id_ap_version', 130, 0, 255),
         ]},
@@ -198,6 +201,13 @@ menus = [
             }
             for i in range(128)
         ],
+        {'label': 'Combos (two buttons together)', 'showIf': '{id_ap_version} >= 22', 'content': [
+            r('Combo window (ms between the two presses)', 'id_ap_pair_term', 170, 15, 120),
+            *[item for i in range(28) for item in (
+                r(f'Combo {i + 1} buttons (bitmask of two)', f'id_ap_pair{i}_btns', 169, 0, 255, i, 0),
+                k(f'Combo {i + 1} sends', f'id_ap_pair{i}_out', 169, i, 1),
+            )],
+        ]},
     ]},
 ]
 

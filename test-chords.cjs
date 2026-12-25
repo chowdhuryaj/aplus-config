@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 
 (async () => {
   const browser = await chromium.launch({channel:'chrome'});
-  for (const width of [1240, 390]) {
+  for (const [width, old] of [[1240], [390], [1240, true]]) { // old: the demo reports firmware v21
     const page = await browser.newPage({viewport:{width,height:900}});
     page.setDefaultTimeout(4000);
     const errors = [];
@@ -14,6 +14,10 @@ const { chromium } = require('playwright');
     await page.route('**/*', route => {
       const file = new URL(route.request().url()).pathname.slice(1) || 'index.html';
       if (!['index.html','via.js','firmware/aplus-viam.json'].includes(file)) return route.abort();
+      if (old && file === 'via.js') return route.fulfill({contentType:'text/javascript',
+        body:require('node:fs').readFileSync(path.join(__dirname,file),'utf8').replace("set('0,130', 22)", "set('0,130', 21)")});
+      if (file === 'index.html') return route.fulfill({contentType:'text/html', // lets the test set demo counts
+        body:require('node:fs').readFileSync(path.join(__dirname,file),'utf8').replace('let chordUse = null,', 'window.demoUse = l => l.forEach(([i, n]) => { dev.chordUse.uses[i] = n; });\nlet chordUse = null,')});
       return route.fulfill({path:path.join(__dirname,file)});
     });
     await page.goto('https://demo.test/?demo=custom');
@@ -21,6 +25,7 @@ const { chromium } = require('playwright');
     const tabs = () => page.locator('#pages button.on').allTextContents();
     const btn = col => page.locator(`.dev-btn[data-col="${col}"]`);
     const key = name => page.locator('#keylist button', {hasText:new RegExp(`^${name}$`)}).click();
+    const lockKey = async () => { await page.locator('#keyfilter').fill('click lock'); await key('Click lock'); };
     const banner = () => page.locator('#tdbar .chord-line').innerText().then(t => t.replace(/\s+/g,' '));
     const hint = () => page.locator('#diaghint').innerText().then(t => t.replace(/\s+/g,' '));
     const board = col => page.locator(`.dev-lbl[data-col="${col}"]`).innerText();
@@ -82,6 +87,90 @@ const { chromium } = require('playwright');
     assert.deepEqual(await tabs(), ['Keys']);
     assert.equal(await page.locator('#tdbar .chord-line').count(), 0);
     assert.equal(await board(2), normal);
+
+    // Click lock can be a button's own key or a chord output. Firmware before v22 refuses it.
+    await btn(7).click();
+    await lockKey();
+    if (old) {
+      assert.match(await page.locator('#status').innerText(), /Click lock needs A\+ firmware v22/);
+      assert.doesNotMatch(await board(7), /Click lock/i);
+    } else {
+      assert.match(await board(7), /Click lock/i);
+      await tab('Hold-Chords').click();
+      await page.locator('.hc-host', {hasText:'Bottom left'}).click();
+      await btn(7).click();
+      await lockKey();
+      assert.match(await page.locator('.hc-saved-bar').innerText(), /Hold Bottom left \+ .*Knob right.* → Click lock/i);
+      await btn(1).click(); // aim the chord editor at a knob turn: refused, or it would flip on every tick
+      await page.locator('.btn.vk').first().click();
+      await lockKey();
+      assert.match(await page.locator('#status').innerText(), /needs a button or knob press/);
+      if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, `click-lock-${width}.png`)});
+    }
+    // Chord counter: Mappings lists the most used first and marks the unused ones. Cruise scroll is a normal key.
+    if (!old) {
+      await btn(2).click();
+      await page.locator('#keyfilter').fill('cruise');
+      await key('Cruise scroll');
+      assert.match(await page.locator('.hc-saved-bar, .hc-just').first().innerText(), /Top left → Cruise scroll/);
+      await page.locator('#hc-mappings-tab').click();
+      const list = page.locator('#hc-mappings .lc-item');
+      await page.getByText(/Counting since .*20\d\d/).waitFor();
+      assert.match((await list.allInnerTexts()).join('|'), /Not used since you set it/);
+      await page.evaluate(() => window.demoUse([[0, 3], [1, 1200]]));
+      await page.getByRole('button', {name:'Refresh'}).click();
+      await page.getByText('1,200×').waitFor();
+      let rows = await list.allInnerTexts();
+      assert.match(rows[0], /1,200×/);
+      assert.match(rows[1], /3×/);
+      assert.match(rows.at(-1), /Not used/);
+      if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, `chord-count-${width}.png`), fullPage:true});
+      await page.getByRole('button', {name:'Sort by button'}).click();
+      assert.equal((await list.count()), rows.length);
+      page.once('dialog', d => d.accept());
+      await page.getByRole('button', {name:'Reset counts'}).click();
+      await page.getByText('Never used').first().waitFor();
+      assert.equal(await page.getByText('1,200×').count(), 0);
+
+      // Combos: add one, refuse a pair that is a Hold-Chord, refuse a Hold-Chord on a combo pair, delete.
+      await page.locator('#hc-combos-tab').click();
+      const cards = page.locator('#hc-combos .combo-card');
+      const add = async (a, b) => {
+        await page.getByLabel('Combo button 1').selectOption({label:a});
+        await page.getByLabel('Combo button 2').selectOption({label:b});
+        await page.getByRole('button', {name:'Add combo'}).click();
+      };
+      const statusText = () => page.locator('#status').innerText();
+      await add('Bottom left (Left click)', 'Top left outer (Back)');
+      assert.match(await statusText(), /Hold Bottom left \+ Top left outer is already a Hold-Chord/);
+      assert.equal(await cards.count(), 0);
+      await add('Top right (Drag scroll)', 'Knob right (Click lock)');
+      assert.match(await statusText(), /Knob right is Click lock/);
+      assert.equal(await cards.count(), 0);
+      await add('Bottom left (Left click)', 'Top right (Drag scroll)');
+      await page.locator('#keyfilter').fill('double click');
+      await key('Double click');
+      assert.match(await cards.first().innerText(), /Bottom left \+ Top right → Double click/);
+      assert.match(await cards.first().innerText(), /Bottom left: no extra wait · Top right: up to 40 ms/);
+      if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS, `combos-${width}.png`), fullPage:true});
+      await page.locator('#hc-editor-tab').click();
+      await page.locator('.hc-host', {hasText:'Bottom left'}).click();
+      await btn(3).click();
+      await page.locator('#keyfilter').fill('');
+      await page.locator('#groups button', {hasText:/^Letters$/}).click();
+      await key('Q');
+      assert.match(await statusText(), /Bottom left \+ Top right is already a combo \(Double click\)/);
+      await page.keyboard.press('Escape');
+      await tab('Hold-Chords').click();
+      await page.locator('#hc-combos-tab').click();
+      await page.getByRole('button', {name:'Delete combo Bottom left + Top right'}).click();
+      await page.getByText('Combos (0)').waitFor();
+    } else {
+      await tab('Hold-Chords').click();
+      await page.locator('#hc-mappings-tab').click();
+      assert.equal(await page.getByRole('button', {name:'Reset counts'}).count(), 0);
+      assert.equal(await page.locator('#hc-combos-tab').isVisible(), false);
+    }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `overflow at ${width}`);
     assert.deepEqual(errors, []);
     await page.close();

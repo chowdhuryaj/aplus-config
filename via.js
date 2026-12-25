@@ -107,8 +107,15 @@ const OS_KEYS = [[0x7E40, 'OS_COPY', 'Copy', 'Copy (Cmd/Ctrl)'], [0x7E41, 'OS_PA
 const DRAG_TD_KEY = [0x5700, 'TD(0)', 'Drag scroll', 'Drag scroll: tap to toggle (any click exits and passes through), hold for momentary'];
 const SCROLL_MODE_KEY = [0x7E5E, 'AP_SCROLL_MODE', 'Scroll mode', 'Toggle smooth hi-res vs discrete notch scrolling on Windows/Linux (1 blink = discrete, 2 blinks = smooth)'];
 
+export const CLICK_LOCK = 0x7E5F, CRUISE = 0x7E60, DBL_CLICK = 0x7E61, TPL_CLICK = 0x7E62; // firmware v22+
+const CLICK_LOCK_KEY = [CLICK_LOCK, 'AP_CLICK_LOCK', 'Click lock', 'Hold a mouse button (left, right, middle, back or forward) and press this: the button stays down after you let go. Press that button again to release it, or press Click lock with nothing held to release every lock. The LEDs stay lit in the Hold-Chord color while locked'];
+const CRUISE_KEY = [CRUISE, 'AP_CRUISE', 'Cruise scroll', 'Press this, then turn either knob to set a steady scroll speed: further is faster, back through zero reverses. Every step is a whole notch, so image viewers move one image at a time. Any A+ button stops it without clicking. The LEDs use the drag scroll color: blinking at zero, steady while scrolling. Time limit: Settings → A+ → Cruise scroll'];
+const CLICK_KEYS = [[DBL_CLICK, 'AP_DBLCLK', 'Double click', 'Double left click: two clicks 60 ms apart. If left is held or locked, it is let go first'],
+  [TPL_CLICK, 'AP_TPLCLK', 'Triple click', 'Triple left click: three clicks 60 ms apart. If left is held or locked, it is let go first']];
+
 let byCode, byName;
 export const TD_COUNT = 16;
+export const COMBO_COUNT = 28; // every pair of the 8 buttons
 export const HC_COUNT = 128, HOST_COUNT = 8, COLOUR_COUNT = 8, HC_UNUSED = 255;
 // Direct RMB waits for release or motion. A Tap Dance still owns its own timing.
 export const rightClickOnRelease = (version, code) => version >= 19 && code === 0xD2;
@@ -195,7 +202,7 @@ export function tdSupports(code, version = 16) {
       [0x7C00, 0x7C01, 0x7C03].includes(code) ||
       code === 0x7E00 || code === 0x7E07 || code === 0x7E08 ||
       code === 0x7E1C || code === 0x7E1D ||
-      code === 0x7E5E;
+      code === 0x7E5E || (version >= 22 && code >= CLICK_LOCK && code <= TPL_CLICK);
   }
   if (code < 0x2000 || [0x5200, 0x5220, 0x5260].includes(code & ~0x1F) || code === 0x7E1B || isOsKeycode(code)) return true;
   if (version < 8) return false;
@@ -212,8 +219,20 @@ export function tdRefCount(keymap, vals, i) {
   if (vals) {
     const get = getter(vals);
     for (let j = 0; j < HC_COUNT; j++) if (get(`id_ap_hc${j}_out`) === code) n++;
+    for (let j = 0; j < COMBO_COUNT; j++) if (get(`id_ap_pair${j}_out`) === code) n++;
   }
   return n;
+}
+// Slot of a Hold-Chord that starts when two buttons go down one after the other, in either order. -1 = none.
+// The firmware never runs a combo on such a pair (hc_pair in aplus_dynamic.c), so the editor refuses both.
+export function chordOnPair(vals, a, b) {
+  const get = getter(vals);
+  for (let i = 0; i < HC_COUNT; i++) {
+    const hold = get(`id_ap_hc${i}_hold`), trig = get(`id_ap_hc${i}_triggers`), sub = get(`id_ap_hc${i}_sub`) || 0;
+    if (!trig || !(get(`id_ap_hc${i}_out`) > 1) || (hold !== a && hold !== b)) continue;
+    if ((sub || (trig < 0x100 ? trig : 0)) >> (hold === a ? b : a) & 1) return i;
+  }
+  return -1;
 }
 export function tdHasData(vals, i) {
   if (!vals) return false;
@@ -239,7 +258,7 @@ export function useFirmware(custom = false, defs = []) {
   const isOs = k => k[1].startsWith('OS_');
   const tds = Array.from({ length: TD_COUNT }, (_, i) => [0x5701 + i, `TD(${i + 1})`, `Tap dance ${i + 1}`, `Tap dance ${i + 1}: set tap, hold, double tap and tap+hold`]);
   const extra = custom
-    ? [...entries('OS', [...own.filter(isOs), ...OS_KEYS]), ...entries('Ploopy', [...own.filter(k => !isOs(k)), DRAG_TD_KEY, SCROLL_MODE_KEY, ...tds])]
+    ? [...entries('OS', [...own.filter(isOs), ...OS_KEYS]), ...entries('Ploopy', [...own.filter(k => !isOs(k)), DRAG_TD_KEY, SCROLL_MODE_KEY, CLICK_LOCK_KEY, CRUISE_KEY, ...CLICK_KEYS, ...tds])]
     : entries('Ploopy', STOCK_PLOOPY);
   KEYS.splice(0, KEYS.length, ...BASE, ...extra, ...SPECIAL);
   byCode = new Map(KEYS.map(k => [k.code, k]));
@@ -651,6 +670,26 @@ export async function writeItem(dev, it, n) {
   await check(dev, [0x09, ch, id]);
 }
 
+// ---- Chord counter (firmware v22+): how often each Hold-Chord slot was used. Not a setting, so never in backups. ----
+const u32 = n => [n >>> 24, n >>> 16 & 255, n >>> 8 & 255, n & 255];
+const nowSec = () => Math.floor(Date.now() / 1000);
+// {since: Date or null, uses: [count per slot], changed: [slot added or edited after since]}
+export async function readChordUse(dev) {
+  const h = await check(dev, [8, 0, 168, 255]), since = (h[4] << 24 | h[5] << 16 | h[6] << 8 | h[7]) >>> 0;
+  const uses = [], changed = [];
+  for (let s = 0; s < HC_COUNT; s += 12) {
+    const r = await check(dev, [8, 0, 168, s]);
+    for (let k = 0; k < 12 && s + k < HC_COUNT; k++) {
+      uses.push(r[4 + 2 * k] << 8 | r[5 + 2 * k]);
+      changed.push(!!(r[28 + (k >> 3)] >> (k & 7) & 1));
+    }
+  }
+  return { since: since ? new Date(since * 1000) : null, uses, changed };
+}
+// The A+ has no clock, so the app supplies the start date: once after an update (keeps the counts), and on every reset.
+export const stampChordUse = dev => check(dev, [7, 0, 168, 1, ...u32(nowSec())]);
+export const resetChordUse = dev => check(dev, [7, 0, 168, 0, ...u32(nowSec())]);
+
 // ---- Full backup: keymap, macros and every custom setting in one JSON file ----
 export const BACKUP_FORMAT = 'aplus-config-backup', BACKUP_VERSION = 1;
 // Info-only rows are never saved or written.
@@ -766,7 +805,7 @@ export class FakeAPlus {
   constructor({ custom = false } = {}) {
     this.custom = custom;
     this.values = new Map(); // custom settings by "channel,id,index bytes", as the firmware keys them
-    if (custom) { // v21 defaults (keymap.c, aplus_dynamic.c, ploopy_via.h)
+    if (custom) { // v22 defaults (keymap.c, aplus_dynamic.c, ploopy_via.h)
       const set = (key, ...b) => this.values.set(key, b);
       set('0,1', 0); // active DPI preset
       set('0,28', 1); // drag scroll ends on click
@@ -778,9 +817,12 @@ export class FakeAPlus {
       set('0,123', 2); set('0,124', 1); // div_v=2, div_h=1
       set('0,125', 0, 240); set('0,126', 0, 240); // lowres_tick=240, key_tick=240
       set('0,127', 0); set('0,128', 0); // invert_l/r
-      set('0,130', 21);
+      set('0,130', 22);
       set('0,162', 0);
       set('0,166', 0); // Host OS auto
+      set('0,167', 60); // cruise scroll stops after 60 s
+      set('0,170', 40); // combo window
+      this.chordUse = { since: 0, uses: Array(HC_COUNT).fill(0), changed: Array(HC_COUNT).fill(false) };
       for (const slot of [0,1]) motionPresets.Linear.forEach((n,i) => set(`0,163,${slot},${i}`, n));
       set('0,131', 0); // drag_lines
       set('0,132', 0); // orientation 0°
@@ -803,7 +845,7 @@ export class FakeAPlus {
       set('0,23', 32); set('0,24', 32); set('0,22', 1); // dragscroll divisors & invert_v
     }
     this.keymap = this.defaults();
-    this.macro = new Uint8Array(custom ? 2967 : 3907); // matches v20 ELF nvm_dynamic_keymap_macro_size (0x0B97)
+    this.macro = new Uint8Array(custom ? 2591 : 3907); // matches v22 ELF nvm_dynamic_keymap_macro_size (0x0A1F)
     this.pressed = 0;
   }
   defaults() {
@@ -818,7 +860,7 @@ export class FakeAPlus {
     ];
   }
   // Index bytes after the value id: tap dance / hold-chord fields [slot, field], host / colour / DPI [slot].
-  static indexBytes(id) { return id === 140 || id === 151 || id === 163 ? 2 : id === 143 || id === 152 || id === 31 ? 1 : 0; }
+  static indexBytes(id) { return id === 140 || id === 151 || id === 163 || id === 169 ? 2 : id === 143 || id === 152 || id === 31 ? 1 : 0; }
   // keymap byte n (as in 0x12/0x13): which layer, key index and half of the code
   at(n) { const per = this.keymap[0].length * 2; return [this.keymap[n / per | 0], n % per >> 1, !(n & 1)]; }
   async cmd(req) {
@@ -862,8 +904,25 @@ export class FakeAPlus {
           if (id === 8) r[3] = this.sampling || 0;
           break;
         }
+        if (a === 0 && b === 168) {
+          const cu = this.chordUse;
+          if (id === 7 && (c === 0 || (c === 1 && !cu.since))) {
+            if (!c) { cu.uses.fill(0); cu.changed.fill(false); }
+            cu.since = (req[4] << 24 | req[5] << 16 | req[6] << 8 | req[7]) >>> 0;
+          }
+          if (id === 8 && c === 255) r.set(u32(cu.since), 4);
+          else if (id === 8) for (let k = 0; k < 12 && c + k < HC_COUNT; k++) {
+            r[4 + 2 * k] = cu.uses[c + k] >> 8; r[5 + 2 * k] = cu.uses[c + k] & 255;
+            if (cu.changed[c + k]) r[28 + (k >> 3)] |= 1 << (k & 7);
+          }
+          break;
+        }
         const n = FakeAPlus.indexBytes(b), key = [...req.slice(1, 3 + n)].join(','); // [channel, id, ...index bytes]
         if (id === 0x08 && a === 0 && b === 232) { r[3] = 0; r[4] = 24; break; }
+        if (id === 0x07 && b === 151) { // an edited chord starts counting from zero
+          const w = req[4] === 1 || req[4] === 3 ? 2 : 1, old = this.values.get(key) ?? [0, 0];
+          if ([...req.slice(5, 5 + w)].some((x, i) => x !== old[i])) { this.chordUse.uses[c] = 0; this.chordUse.changed[c] = true; }
+        }
         if (id === 0x07) this.values.set(key, [...req.slice(3 + n)]);
         if (id === 0x08) r.set(this.values.get(key) ?? [], 3 + n); // get: value follows the index bytes
         break;

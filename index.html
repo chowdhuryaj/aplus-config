@@ -312,6 +312,7 @@ body.picking .btn.vk.sel { border-color: var(--line); box-shadow: none; backgrou
 .hc-pulse.on { background: var(--lime); box-shadow: 0 0 8px var(--lime); }
 .scope-tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .scope-tag.global { border-color: var(--nav); color: var(--nav); }
+.scope-tag.unused { border-color: currentColor; color: var(--err, #b3261e); }
 .scope-tag.nest { border-color: var(--fn); color: var(--fn); }
 #hc-mappings { display: grid; gap: 6px; }
 .lc-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; font-size: 13px; padding: 9px 12px; }
@@ -577,8 +578,10 @@ main.motion-page { grid-template-columns:minmax(0,1fr); max-width:1300px }
       <nav class="sub" id="hc-nav" aria-label="Hold-Chords">
         <button id="hc-editor-tab" aria-controls="hcbox">Editor</button>
         <button id="hc-mappings-tab" aria-controls="hc-mappings">Mappings</button>
+        <button id="hc-combos-tab" aria-controls="hc-combos">Combos</button>
       </nav>
       <div id="hc-mappings" class="hidden"></div>
+      <div id="hc-combos" class="hidden"></div>
       <div id="hcbox"></div>
     </div>
 
@@ -816,6 +819,7 @@ const isV14 = () => !!data?.custom && vals.get('id_ap_version') >= 14;
 const isV15 = () => !!data?.custom && vals.get('id_ap_version') >= 15;
 const isV17 = () => !!data?.custom && vals.get('id_ap_version') >= 17;
 const isV16 = () => !!data?.custom && vals.get('id_ap_version') >= 16;
+const isV22 = () => !!data?.custom && vals.get('id_ap_version') >= 22;
 const isV20 = () => !!data?.custom && vals.get('id_ap_version') >= 20;
 const hcSlotLimit = () => isV20() ? v.HC_COUNT : isV14() ? 32 : 24;
 const lh = () => !!data?.custom && vals.get('id_ap_left_handed') === 1;
@@ -891,6 +895,7 @@ async function load(d, label) {
   else status(`${label}. Mappings save immediately. Use Save for macros.`);
   if (isV17() && new URLSearchParams(location.search).get('setup') === 'motion') page = 'Motion';
   draw(); offerRestore();
+  chordUse = null; loadChordUse().catch(() => {}); // also stamps the start date after an update
 }
 
 async function setupFirmware() {
@@ -1026,6 +1031,7 @@ const hcTarget = i => {
     code: vals.get(`id_ap_hc${i}_out`) || 0, canTd: true, isDraft: hcDraft?.i === i,
     setCode: async c => {
       let hold = hcHoldBtn(i), sub = hcSubMask(i), trigs = hcTrigs(i);
+      if (c > 1 && !hcValid(i)) refuseComboPair(hold, sub || trigs & 0xFF);
       if (hcDraft?.i === i) {
         const d = hcDraft;
         hold = d.hold; sub = d.sub || 0; trigs = d.triggers;
@@ -1445,7 +1451,7 @@ function draw() {
   drawAdvBar();
   drawTdBar();
   drawKeys(); drawLayers();
-  if (page === 'Hold-Chords') drawHoldChords(); else stopBallProbe();
+  if (page === 'Hold-Chords') drawHoldChords(hcCombos && isV22() ? 'combos' : false); else stopBallProbe();
   if (page === 'Macros') drawMacros();
   if (page === 'Flash') checkHelper();
   schedulePoll();
@@ -1717,6 +1723,7 @@ function macroBindings(i) {
   for (const j of slots(hcSlotLimit())) {
     if (hcValid(j) && hc(j, 'out') === code) refs.push(hcTarget(j).subLabel);
   }
+  for (const j of slots(v.COMBO_COUNT)) if (pairBtns(j) && pairOut(j) === code) refs.push(`${btnList(pairBtns(j))} together`);
   for (const j of slots(v.TD_COUNT)) {
     for (const s of tdSlots(j)) if (s.code === code) refs.push(`TD(${j + 1}) · ${s.name}`);
   }
@@ -2253,7 +2260,7 @@ const hovers = mask => ({ onmouseenter: () => syncHover(mask), onmouseleave: () 
 
 function drawHcMappings() {
   const rows = [];
-  const mapping = (hold, sub, mask, title, label, tag, edit = null) => {
+  const mapping = (hold, sub, mask, title, label, tag, edit = null, i = -1) => {
     const bits = (mask & 0xFF) | (1 << hold) | sub;
     const highlight = on => {
       syncHover(on ? bits : 0);
@@ -2261,7 +2268,8 @@ function drawHcMappings() {
       if (knob >= 0) syncKnobArcs(physFromKBit(knob), on, true);
       if (ball >= 0) syncBallDir(v.HC_BALL_DIRS[ball].dir, on);
     };
-    rows.push(el('button', {
+    const use = chordUse && el('span', { className: 'scope-tag' + (i >= 0 && !chordUse.uses[i] ? ' unused' : ''), textContent: i < 0 ? 'Not counted' : chordUseText(i) });
+    rows.push({ n: i < 0 ? -1 : chordUse?.uses[i] ?? 0, row: el('button', {
       className: 'lc-item', title,
       onmouseenter: () => highlight(true), onmouseleave: () => highlight(false),
       onfocus: () => highlight(true), onblur: () => highlight(false),
@@ -2270,8 +2278,9 @@ function drawHcMappings() {
         draw();
         $('#hc-editor-tab').focus();
       },
-    }, label, tag));
+    }, label, el('span', { className: 'row', style: 'margin:0;gap:6px;flex:none' }, tag, use || '')) });
   };
+
   for (let hold = 0; hold < v.HOST_COUNT; hold++) {
     const cfg = hcHostCfg(hold);
     if (cfg.mode === 2 && cfg.ballAction === 1) {
@@ -2287,17 +2296,116 @@ function drawHcMappings() {
         el('span', {}, el('b', { textContent: head }), ' → ',
           ti >= 0 ? el('span', { className: 'lc-td', textContent: `TD${ti + 1}` }) : '', hcOutText(out)),
         sub ? el('span', { className: 'scope-tag nest', textContent: 'Nested' }) : '',
-        maskCols(mask & 0xFF).length > 1 ? i : null);
+        maskCols(mask & 0xFF).length > 1 ? i : null, i);
     }
   }
+  if (chordUse && chordSort) rows.sort((a, b) => b.n - a.n);
   $('#hc-mappings').replaceChildren(
     el('h3', { textContent: `Active Hold-Chords (${rows.length})` }),
     rows.length ? mutedText('Select a mapping to open its hold button in the editor.') : mutedText('No active mappings. Choose a hold button in the editor to add one.'),
-    ...rows);
+    chordUseBar(),
+    ...rows.map(r => r.row));
 }
 
-$('#hc-editor-tab').onclick = () => drawHoldChords();
-$('#hc-mappings-tab').onclick = () => drawHoldChords(true);
+// ---- Chord counter (firmware v22+) ----
+let chordUse = null, chordSort = true; // chordSort: most used first, else by hold button
+async function loadChordUse() {
+  const d = dev;
+  if (!d || !isV22()) { chordUse = null; return; }
+  let use = await v.readChordUse(d);
+  if (!use.since) { await v.stampChordUse(d); use = await v.readChordUse(d); }
+  if (dev === d) chordUse = use;
+}
+const refreshChordUse = guard(async () => { await loadChordUse(); if (page === 'Hold-Chords' && !$('#hc-mappings').classList.contains('hidden')) drawHcMappings(); });
+const chordUseText = i => chordUse.uses[i] ? `${chordUse.uses[i] === 65535 ? '65,535+' : chordUse.uses[i].toLocaleString()}×`
+  : chordUse.changed[i] ? 'Not used since you set it' : 'Never used';
+function chordUseBar() {
+  if (!chordUse) return '';
+  const since = chordUse.since?.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) ?? 'now';
+  return el('div', {},
+    el('div', { className: 'row' },
+      el('button', { className: 'small', textContent: chordSort ? 'Sort by button' : 'Sort by most used', onclick: () => { chordSort = !chordSort; drawHcMappings(); } }),
+      el('button', { className: 'small', textContent: 'Refresh', onclick: refreshChordUse }),
+      el('button', { className: 'danger small', textContent: 'Reset counts', onclick: guard(async () => {
+        if (!confirm('Set every chord count back to 0 and start counting from today? The chords stay as they are.')) return;
+        await v.resetChordUse(dev); await refreshChordUse(); status('Chord counts reset.');
+      }) })),
+    el('p', { className: 'muted small', id: 'chord-since', textContent: `Counting since ${since}. Turning a knob or rolling the ball counts once per hold. Editing a chord restarts its count.` }));
+}
+
+// ---- Combos: two buttons pressed together (firmware v22+) ----
+let hcCombos = false; // the Combos tab stays open across redraws
+const pairBtns = i => vals.get(`id_ap_pair${i}_btns`) || 0, pairOut = i => vals.get(`id_ap_pair${i}_out`) || 0;
+const pairSlot = mask => slots(v.COMBO_COUNT).find(i => pairBtns(i) === mask) ?? -1;
+const pairClash = mask => { const [a, b] = maskCols(mask); return v.chordOnPair(vals, a, b); };
+const chordName = i => `${hcPathText(hc(i, 'hold'), hcSubMask(i))} + ${hcTrigText(hc(i, 'triggers'))}`;
+// Buttons that already wait for release or movement lose no time to the combo window.
+const pressWaits = c => hcRightClick(c) || (!hcDrag(c) && hcHostArmed(c) && hcHostCfg(c).mode !== 0);
+const comboSel = [2, 3];
+// Throws if one of these buttons already forms a working combo with the hold button.
+const refuseComboPair = (hold, btns) => {
+  if (!isV22()) return;
+  for (const b of maskCols(btns)) {
+    const p = pairSlot(1 << hold | 1 << b);
+    if (p >= 0 && pairOut(p) > 1 && !comboOff(p)) throw new Error(`${btnList(pairBtns(p))} is already a combo (${hcOutText(pairOut(p))}). Delete it under Hold-Chords → Combos first.`);
+  }
+};
+// Why the A+ ignores a combo on these buttons, or ''.
+const pairProblem = mask => {
+  const clash = pairClash(mask), lock = maskCols(mask).find(c => data?.keymap?.[0]?.[bitCol(c)] === v.CLICK_LOCK);
+  return clash >= 0 ? `${chordName(clash)} is already a Hold-Chord` : lock != null ? `${bitName(lock)} is Click lock, which has its own job when pressed with another button` : '';
+};
+const comboOff = i => !!pairProblem(pairBtns(i));
+const pickComboKey = i => pairProblem(pairBtns(i)) ? status(`${pairProblem(pairBtns(i))}. These two buttons cannot be a combo too.`, true) : startPick(findItem(`id_ap_pair${i}_out`), `${btnList(pairBtns(i))} together`, 'Hold-Chords');
+const addCombo = guard(async () => {
+  const [a, b] = comboSel, mask = 1 << a | 1 << b;
+  if (a === b) return status('Pick two different buttons.', true);
+  if (pairProblem(mask)) return status(`${pairProblem(mask)}. These two buttons cannot be a combo too.`, true);
+  let i = pairSlot(mask);
+  if (i < 0) {
+    i = pairSlot(0);
+    await writeSetting(`id_ap_pair${i}_out`, 0);
+    await writeSetting(`id_ap_pair${i}_btns`, mask);
+  }
+  pickComboKey(i);
+});
+const deleteCombo = guard(async i => {
+  const name = btnList(pairBtns(i)), td = tdIdx(pairOut(i));
+  await writeSetting(`id_ap_pair${i}_btns`, 0);
+  await writeSetting(`id_ap_pair${i}_out`, 0);
+  await freeTdIfUnused(td);
+  buildSettings(); draw(); status(`Deleted combo ${name}.`);
+});
+function drawCombos() {
+  const term = vals.get('id_ap_pair_term') ?? 40;
+  const sel = k => el('select', { ariaLabel: `Combo button ${k + 1}`, onchange: e => { comboSel[k] = +e.target.value; } },
+    ...physBtnSeq().map(c => el('option', { value: bitCol(c), selected: bitCol(c) === comboSel[k], textContent: comboBtnText(bitCol(c)) })));
+  const rows = slots(v.COMBO_COUNT).filter(pairBtns).map(i => {
+    const mask = pairBtns(i), out = pairOut(i), off = pairProblem(mask);
+    const waits = maskCols(mask).map(c => `${bitName(c)}: ${pressWaits(c) ? 'no extra wait' : `up to ${term} ms`}`).join(' · ');
+    return el('div', { className: 'combo-card', ...hovers(mask) },
+      el('div', { className: 'row' },
+        el('span', {}, el('b', { textContent: btnList(mask) }), ' → ', out > 1 ? hcOutText(out) : 'no key yet'),
+        el('span', { className: 'row', style: 'gap:6px;flex:none' },
+          el('button', { className: 'small', textContent: out > 1 ? 'Change key' : 'Pick key', onclick: () => pickComboKey(i) }),
+          delButton(`Delete combo ${btnList(mask)}`, () => deleteCombo(i)))),
+      off ? el('span', { className: 'scope-tag unused', style: 'align-self:flex-start', textContent: `Off: ${off}` })
+        : mutedText(`Click delay. ${waits}`));
+  });
+  $('#hc-combos').replaceChildren(
+    el('h3', { textContent: `Combos (${rows.length})` }),
+    el('p', { className: 'muted small', textContent: 'Press two buttons at the same time to send one key. Hold-Chords come first: two buttons that are already a Hold-Chord cannot also be a combo.' }),
+    el('div', { className: 'row' }, sel(0), '+', sel(1), el('button', { className: 'primary small', textContent: 'Add combo', onclick: addCombo })),
+    el('label', { className: 'small muted', title: 'How far apart the two presses may be. Shorter means less click delay on combo buttons.' }, 'Window ',
+      el('input', { type: 'range', min: 15, max: 120, step: 5, value: term, style: 'width:8em;vertical-align:middle',
+        oninput: e => { e.target.nextSibling.textContent = ` ${e.target.value} ms`; },
+        onchange: e => saveSetting('id_ap_pair_term', +e.target.value, `Saved: combo window ${e.target.value} ms`) }), ` ${term} ms`),
+    ...rows);
+}
+$('#hc-combos-tab').onclick = () => { hcCombos = true; drawHoldChords('combos'); };
+
+$('#hc-editor-tab').onclick = () => { hcCombos = false; drawHoldChords(); };
+$('#hc-mappings-tab').onclick = () => { hcCombos = false; drawHoldChords(true); refreshChordUse(); };
 
 // ---- Hold-Chords tab: host modes, nested sub-hosts, button & knob chords, Deferred drag ----
 const mirrorToggle = text => el('label', { className: 'chip small' },
@@ -2768,12 +2876,16 @@ function drawHoldChords(mappings = false) {
   stopBallProbe();
   const box = $('#hcbox');
   $('#hc-nav').classList.toggle('hidden', !isV10() || !def?.menus);
-  for (const [tab, active] of [[$('#hc-editor-tab'), !mappings], [$('#hc-mappings-tab'), mappings]]) {
+  const combos = mappings === 'combos';
+  $('#hc-combos-tab').classList.toggle('hidden', !isV22());
+  for (const [tab, active] of [[$('#hc-editor-tab'), !mappings], [$('#hc-mappings-tab'), mappings === true], [$('#hc-combos-tab'), combos]]) {
     tab.classList.toggle('on', active);
     tab.setAttribute('aria-pressed', active);
   }
-  box.classList.toggle('hidden', mappings);
-  $('#hc-mappings').classList.toggle('hidden', !mappings);
+  box.classList.toggle('hidden', !!mappings);
+  $('#hc-mappings').classList.toggle('hidden', mappings !== true);
+  $('#hc-combos').classList.toggle('hidden', !combos);
+  if (combos) return drawCombos();
   if (mappings) return drawHcMappings();
   if (!isV10() || !def?.menus) {
     return box.replaceChildren(el('p', { className: 'muted', textContent: 'Needs A+ firmware v10+ (open the Flash tab to update to v20).' }));
@@ -2985,6 +3097,7 @@ const toggleHcBtn = guard(async (i, b) => {
   if (b === hold || (sub & (1 << b))) return status('That button is already held in this chord path. Pick a different trigger.', true);
   const trigId = `id_ap_hc${i}_triggers`, hasPrev = vals.has(trigId), prev = vals.get(trigId);
   const next = (hc(i, 'triggers') & 0xFF) ^ (1 << b);
+  if (next & 1 << b && !sub) refuseComboPair(hold, 1 << b);
   vals.set(trigId, next);
   try {
     if (hcOpen.has(i)) {
@@ -3049,6 +3162,11 @@ const TD_FIELD_ORDER = ['tap', 'hold', 'dtap', 'taphold'];
 
 const assign = guard(async (code, usedMods = false) => {
   if (!dev) return status('Connect the A+ first.', true);
+  if (code >= v.CLICK_LOCK && code <= v.TPL_CLICK) {
+    if (!isV22()) return status(`${v.labelOf(code)} needs A+ firmware v22. Update in the Flash tab first.`, true);
+    if (code <= v.CRUISE && !slot && (editTarget?.kind === 'hc' ? hcTrigs(editTarget.i) > 0xFF : sel >= knobBaseIdx()))
+      return status(`${v.labelOf(code)} needs a button or knob press. A knob turn or ball roll would flip it on every step.`, true);
+  }
   // 1. Settings Picker (with auto-advance across Tap Dance fields tap -> hold -> dtap -> taphold)
   if (slot) {
     const { it, label, backPage, accept } = slot;
@@ -3730,7 +3848,7 @@ function openMotion() {
 // ---- Settings tab ----
 const STABS = ['A+', 'Pointer & Drag', 'Lighting', 'Tap Dance'];
 const BITS = {
-  id_ap_led_flags: ['Hand-swap transition', 'Drag-scroll active', 'Sniper DPI active', 'DPI step flash', 'Hold-Chord flash'],
+  id_ap_led_flags: ['Hand-swap transition', 'Drag scroll or cruise scroll', 'Sniper DPI active', 'DPI step flash', 'Hold-Chord flash'],
 };
 let stab = 'A+';
 function tabOf(menu, sec) {

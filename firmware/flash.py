@@ -284,10 +284,15 @@ class APlusHid:
         if macro_bytes:
             s = self.check([0x0D])
             macro_size = (s[1] << 8) | s[2]
-            if len(macro_bytes) <= macro_size:
-                for off in range(0, len(macro_bytes), CHUNK):
-                    part = macro_bytes[off : off + CHUNK]
-                    self.check([0x0F, off >> 8, off & 0xFF, len(part), *part], timeout_ms=5000)
+            ends = [i for i, b in enumerate(macro_bytes) if b == 0][: backup["macro_count"]]
+            if len(ends) == backup["macro_count"]:
+                macro_bytes = macro_bytes[: ends[-1] + 1]  # reads come in chunks: drop what follows the last macro
+            if len(macro_bytes) > macro_size:
+                raise RuntimeError(f"Restored the keymap but not the macros: they need {len(macro_bytes)} bytes and "
+                                   f"this firmware has {macro_size}. They are still in the backup file.")
+            for off in range(0, len(macro_bytes), CHUNK):
+                part = macro_bytes[off : off + CHUNK]
+                self.check([0x0F, off >> 8, off & 0xFF, len(part), *part], timeout_ms=5000)
         return True
 
     def jump_bootloader(self) -> None:

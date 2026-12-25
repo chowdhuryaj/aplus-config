@@ -1,7 +1,7 @@
-/* A+ v20: 16 tap dances, 8 LED colours, and 128 nested Hold-Chords (button chords,
+/* A+ v22: Click Lock for MB1-5, 16 tap dances, 8 LED colours, and 128 nested Hold-Chords (button chords,
  * 2+/3-level nested sub-hosts, knob chords incl. push-and-turn, 4-way ball gestures with movement-rate repeat curve, Deferred ball drag)
  * edited over Via (values 140, 143, 151-155; ball threshold & repeat curve 156-161 in keymap.c), stored in EEPROM.
- * Simultaneous Combos were removed in v14; COMBO_ENABLE stays on in keymap.json solely
+ * Combos (two buttons together) were removed in v14 and came back inside the chord press path in v22; COMBO_ENABLE stays on in keymap.json solely
  * so QMK's action_tapping.c preserves keyrecord_t.keycode for TD(1..16) inside Hold-Chords.
  * Tap dance n is TD(n), n = 1..16 (TD(0) is plodah's drag scroll dance).
  * Hold-Chords match row-0 button columns. QMK swap_hands has already mirrored the column;
@@ -17,6 +17,8 @@
 #endif
 #include "aplus_dynamic.h"
 #include "aplus_motion.h"
+#include "mousekey.h"
+#include "eeprom.h"
 #include <string.h>
 
 #ifndef HSV_NAVBLUE
@@ -32,6 +34,9 @@ enum {
     id_ap_hc_move_thresh = 153,
     id_ap_hc_unblock_ms  = 154,
     id_ap_hc_hold_term   = 155,
+    id_ap_hc_count       = 168, // chord counter, not a setting and not in backups
+    id_ap_combo          = 169,
+    id_ap_combo_term     = 170,
 };
 
 static int16_t hc_sat16(int32_t v) {
@@ -187,17 +192,204 @@ static uint32_t    hc_ball_t;
 static uint8_t drag_hosts;
 static uint8_t drag_td[AP_HOST_COUNT];
 
+/* ---- Chord counter: how often each Hold-Chord slot is used. No times, no key data. ---- */
+static ap_count_t hc_count;
+static bool       hc_count_dirty;
+static uint8_t    hc_count_seen[AP_HC_COUNT / 8]; // knob and ball chords already counted during this hold
+static int16_t    hc_knob_slot = -1, hc_ball_slot = -1; // slot behind the last knob / ball lookup
+
+static void hc_hit(int16_t i) {
+    if (i < 0 || hc_count.n[i] == UINT16_MAX) return;
+    hc_count.n[i]++;
+    hc_count_dirty = true;
+}
+// Knob and ball chords repeat while you turn or roll. One hold counts as one use.
+static void hc_hit_once(int16_t i) {
+    if (i < 0 || (hc_count_seen[i >> 3] & (1U << (i & 7)))) return;
+    hc_count_seen[i >> 3] |= 1U << (i & 7);
+    hc_hit(i);
+}
+
+static uint8_t hc_eat; // buttons held since a press that stopped cruise scroll
+
+/* ---- Click Lock: keeps MB1-5 down after the button is let go ----
+ * The lock sits where QMK writes button bits into the mouse report, so it holds whatever pressed the
+ * button (key, tap dance or chord output) and whichever path later releases it. */
+#define CL_ALL 0x1F                    // MB1..MB5
+static uint8_t cl_lock;                // locked mouse buttons, bit 0 = MB1
+static uint8_t cl_btn[AP_HOST_COUNT];  // mouse button bit each held column is bound to, 0 = not a mouse button
+
+// Mouse button bit a key holds down, looking through a tap dance's hold (or fallback tap) and modifiers.
+static uint8_t cl_bit(uint16_t kc) {
+    if (kc >= TD(1) && kc <= TD(AP_TD_COUNT)) {
+        ap_td_t *t = &dyn.td[QK_TAP_DANCE_GET_INDEX(kc) - 1];
+        kc = t->hold ? t->hold : t->tap;
+    }
+    if (kc < 0x2000) kc &= 0xFF; // QK_BASIC and QK_MODS
+    return kc >= MS_BTN1 && kc <= MS_BTN5 ? 1U << (kc - MS_BTN1) : 0;
+}
+
+// Every mouse button that is physically held, including clicks a chord host is still holding back.
+// Buttons that are down only because they are locked do not count.
+static uint8_t mc_n;    // left clicks still to send
+static bool    mc_down; // the left button is down because of them
+static uint8_t cl_held(void) {
+    uint8_t held = 0, ending = 0;
+    for (uint8_t c = 0; c < AP_HOST_COUNT; c++) {
+        uint8_t b = 1U << c;
+        if (hc_pend_up_mask & b) ending |= cl_btn[c]; // already let go, its 10 ms tap is finishing
+        if (!(hc_held & b) || !cl_btn[c]) continue;
+        if (drag_td[c] && !((hc_deferred | hc_live_released) & b)) {
+            // A dance that has started: count it while undecided, then trust the report below.
+            tap_dance_state_t *s = tap_dance_get_state(drag_td[c]);
+            if (!s || !s->pressed || s->finished || s->count != 1) continue;
+        }
+        held |= cl_btn[c];
+    }
+    if (mc_down) ending |= 1; // a double or triple click in progress is nobody's hold
+    return held | (pointing_device_get_report().buttons & CL_ALL & ~cl_lock & ~ending);
+}
+
+// Click Lock itself, or a tap dance with it in any slot.
+static bool cl_sends(uint16_t kc) {
+    const uint16_t want = AP_CLICK_LOCK;
+    if (kc >= TD(1) && kc <= TD(AP_TD_COUNT)) {
+        ap_td_t *t = &dyn.td[QK_TAP_DANCE_GET_INDEX(kc) - 1];
+        return t->tap == want || t->hold == want || t->double_tap == want || t->tap_hold == want;
+    }
+    return kc == want;
+}
+
+bool ap_click_locked(void) { return cl_lock != 0; }
+
+bool ap_click_unlock(uint8_t buttons) {
+    buttons &= cl_lock;
+    cl_lock &= ~buttons; // first, so the releases below go through
+    for (uint8_t i = 0; i < 5; i++) {
+        if (buttons & (1U << i)) unregister_code(MS_BTN1 + i);
+    }
+    return buttons != 0;
+}
+
+void ap_click_lock(void) {
+    uint8_t add = cl_held() & ~cl_lock;
+    if (!add) { // nothing new is held: let everything go
+        ap_click_unlock(CL_ALL);
+        return;
+    }
+    for (uint8_t c = 0; c < AP_HOST_COUNT; c++) {
+        if (cl_btn[c] & add) hc_used |= hc_deferred & (1U << c); // the lock takes over a click that was held back
+    }
+    hc_sub_used |= hc_sub_mask; // a half-pressed nested chord does not fire on release
+    if (add & 1) mc_n = mc_down = 0; // locking left ends a double click in progress
+    uint8_t down = pointing_device_get_report().buttons;
+    for (uint8_t i = 0; i < 5; i++) {
+        if (add & ~down & (1U << i)) register_code(MS_BTN1 + i);
+    }
+    cl_lock |= add;
+    ap_led_hc_flash();
+}
+
+/* ---- Double and triple left click ----
+ * Sent from the main loop, so the ball and the other buttons keep working. One click every 60 ms: slow enough for
+ * wireless adapters and remote desktops, far inside the double-click time of macOS and Windows (about 500 ms). */
+#define MC_DOWN_MS 25
+#define MC_UP_MS   35
+static bool     mc_self; // the button change comes from here, not from a real press or release
+static uint8_t  mc_gap;
+static uint16_t mc_t;
+static bool     mc_moving; // the ball really moved: stop holding the pointer still
+
+static void mc_button(bool down) {
+    mc_self = true;
+    if (down) register_code(MS_BTN1);
+    else unregister_code(MS_BTN1);
+    mc_self = false;
+    mc_down = down;
+    mc_t    = timer_read();
+}
+
+static void mc_task(void) {
+    if (!mc_n) return;
+    if (mc_down) {
+        if (timer_elapsed(mc_t) < MC_DOWN_MS) return;
+        mc_button(false);
+        mc_gap = MC_UP_MS;
+        mc_n--;
+    } else if (timer_elapsed(mc_t) >= mc_gap) {
+        mc_button(true);
+    }
+}
+
+// A left click still held back for its release would add one more.
+static void mc_drop_waiting(void) {
+    for (uint8_t c = 0; c < AP_HOST_COUNT; c++) {
+        if (cl_btn[c] == 1) hc_used |= hc_deferred & (1U << c);
+    }
+}
+
+void ap_multi_click(uint8_t n) {
+    if (mc_n) return; // still sending the last one
+    mc_drop_waiting();
+    bool just = timer_elapsed(mc_t) < MC_UP_MS; // the last one has only just finished
+    // Left is held or locked: let go first, as a hand would have to.
+    mc_gap = pointing_device_get_report().buttons & 1 ? MC_UP_MS : 0;
+    ap_click_unlock(1);
+    if (mc_gap) mc_button(false);
+    else if (just) mc_gap = MC_UP_MS; // counted from its last release
+    mc_n      = n;
+    mc_moving = false;
+    mc_task();
+}
+
+bool ap_multi_click_cancel(void) {
+    bool was = mc_n != 0;
+    mc_n     = 0;
+    if (mc_down) mc_button(false);
+    return was;
+}
+
+// Replaces QMK's weak default. register_mouse() has already updated mousekey's own copy of the buttons,
+// which QMK merges into every report, so keep that copy in step.
+void pointing_device_keycode_handler(uint16_t kc, bool pressed) {
+    if (!IS_MOUSEKEY_BUTTON(kc)) return;
+    uint8_t bit = 1U << (kc - MS_BTN1);
+    if (bit == 1 && mc_n && !mc_self) {
+        if (!pressed) { // an older hold ends: the running clicks own the button
+            if (mc_down) mousekey_on(kc);
+            return;
+        }
+        mc_n = 0; // a real press takes over
+        if (mc_down) {
+            mc_down = false;
+            return; // already down, and its own release will lift it
+        }
+    }
+    if (cl_lock & bit) {
+        if (!pressed) { // the button was let go: stay down
+            mousekey_on(kc);
+            return;
+        }
+        cl_lock &= ~bit; // pressed again: release instead of clicking
+        pressed = false;
+        mousekey_off(kc);
+    }
+    report_mouse_t r = pointing_device_get_report();
+    r.buttons        = pointing_device_handle_buttons(r.buttons, pressed, kc - MS_BTN1);
+    pointing_device_set_report(r);
+    pointing_device_send();
+}
+
 static void remember_drag_host(uint8_t col, uint16_t kc) {
     uint8_t dance = 0;
+    cl_btn[col]   = cl_bit(kc);
     if (kc >= TD(1) && kc <= TD(AP_TD_COUNT)) {
         dance = QK_TAP_DANCE_GET_INDEX(kc);
         ap_td_t *t = &dyn.td[dance - 1];
         kc = t->hold ? t->hold : t->tap;
     }
-    if (kc >= MS_BTN2 && kc <= MS_BTN5) {
-        drag_hosts |= 1U << col;
-        drag_td[col] = dance;
-    }
+    drag_td[col] = dance;
+    if (kc >= MS_BTN2 && kc <= MS_BTN5) drag_hosts |= 1U << col;
 }
 
 static uint8_t hc_mode(uint8_t c) { return dyn.hc_host[c] & 0x03; }
@@ -344,6 +536,7 @@ static uint16_t hc_find_ball(uint8_t root, uint8_t sub, uint8_t dir) {
         ap_hc_t *h = &dyn.hc[i];
         if (h->hold_btn == root && h->sub_mask == sub &&
             h->trigger_mask == bbit && h->out > KC_TRNS) {
+            hc_ball_slot = i;
             return h->out;
         }
     }
@@ -429,11 +622,12 @@ static void hc_start_tap_out(uint16_t kc) {
     hc_tap_time = timer_read();
 }
 
-static void hc_mark_used(uint8_t host_col) {
+// out = what the chord sends. Click Lock must not end the drag it is about to lock, so it skips the early release.
+static void hc_mark_used(uint8_t host_col, uint16_t out) {
     if (host_col >= AP_HOST_COUNT) return;
     uint8_t bit = 1U << host_col;
     hc_used |= bit;
-    if (!(hc_deferred & bit) && hc_live_rel(host_col) && !(hc_live_released & bit)) {
+    if (!cl_sends(out) && !(hc_deferred & bit) && hc_live_rel(host_col) && !(hc_live_released & bit)) {
         keyrecord_t rel   = hc_down_rec[host_col];
         rel.event.pressed = false;
         rel.event.time    = timer_read();
@@ -458,6 +652,7 @@ static void hc_release_out(void) {
     hc_dispatch(out, false);
 }
 
+static void cb_let_go(uint8_t c);
 static void hc_resolve(bool keep) {
     uint8_t root = hc_pend_root;
     uint8_t sub  = hc_pend_sub;
@@ -470,12 +665,14 @@ static void hc_resolve(bool keep) {
         uint8_t     n = hc_n;
         memcpy(local, hc_buf, n * sizeof(keyrecord_t));
         hc_n = 0;
+        cb_let_go(root); // the held button was pressed first
         for (uint8_t i = 0; i < n; i++) hc_send_record(local[i]);
         return;
     }
     hc_n = 0;
     hc_release_out();
-    hc_mark_used(root);
+    hc_mark_used(root, dyn.hc[ex].out);
+    hc_hit(ex);
     hc_ball_x = hc_ball_y = 0;
     if (sub) hc_sub_used |= sub;
     hc_swallow |= pend;
@@ -500,8 +697,121 @@ static void hc_queue_btn_trigger(keyrecord_t *record, uint8_t root, uint8_t sub,
     if (hc_find_btn(root, sub, bit, false, true) < 0) hc_resolve(true); // nothing bigger to wait for
 }
 
+/* ---- Combos: two buttons pressed together ----
+ * Part of the Hold-Chord press path, not a stage in front of it (v13), so one place decides what a press means:
+ *   1. Two buttons that form a Hold-Chord in either order are never a combo. No timing can turn one into the other.
+ *   2. A button that is a chord of some other held button is that chord.
+ *   3. Otherwise two combo buttons pressed within `term` ms are the combo, and neither does anything else.
+ * Only the newest press can still become a combo. Its own action waits until the window closes, it is let go, another
+ * button goes down or the ball moves CB_TWITCH counts. Buttons that wait for release anyway lose no time. */
+#define CB_MAGIC 0xCB
+#define CB_TERM_DEFAULT 40
+#define CB_TWITCH 12 // ball counts that pressing two buttons may cause
+static ap_combo_t combo;
+static uint8_t    cb_new = AP_HC_UNUSED; // newest press, if it can still become a combo
+static uint16_t   cb_t;
+static bool       cb_eaten;              // that press only released a click lock: it has no action left
+static uint8_t    cb_temp;               // presses held back only for the combo window
+static int16_t    still_x, still_y;      // ball movement held back
+
+static bool hc_pair(uint8_t a, uint8_t b) { // pressing b while a is held starts a chord
+    return hc_has_nested_with(a, 1U << b) || hc_find_btn(a, 0, 1U << b, false, false) >= 0;
+}
+
+// Click Lock has its own two-button meaning, so its button is never part of a combo.
+static bool cb_is_lock(uint8_t c) {
+    if (is_swap_hands_on() && !ap_hc_mirror()) c = pgm_read_byte(&hand_swap_config[0][c].col);
+    return keymap_key_to_keycode(0, (keypos_t){.row = 0, .col = c}) == AP_CLICK_LOCK;
+}
+
+// Combo slot for these two buttons, or for any pair with button a when b is AP_HC_UNUSED. -1 = none.
+static int8_t cb_find(uint8_t a, uint8_t b) {
+    for (uint8_t i = 0; i < AP_COMBO_COUNT; i++) {
+        uint8_t p = combo.pair[i];
+        if (!(p & (1U << a)) || combo.out[i] <= KC_TRNS) continue;
+        uint8_t c = 0;
+        while (!((p & ~(1U << a)) & (1U << c))) c++; // the sanitizer keeps exactly two bits
+        if ((b == AP_HC_UNUSED || b == c) && !hc_pair(a, c) && !hc_pair(c, a) && !cb_is_lock(a) && !cb_is_lock(c)) return i;
+    }
+    return -1;
+}
+
+static bool cb_live(void) {
+    if (cb_new >= AP_HOST_COUNT || timer_elapsed(cb_t) >= combo.term) return false;
+    uint8_t b = 1U << cb_new;
+    return cb_eaten || ((hc_held & hc_deferred & ~hc_used & b) && hc_pend_root != cb_new && hc_sub_root != cb_new);
+}
+
+// The window is over for this button: do what the press would have done at once.
+static void cb_let_go(uint8_t c) {
+    if (c >= AP_HOST_COUNT) return;
+    uint8_t b = 1U << c;
+    if (!(cb_temp & b) || hc_pend_root == c || hc_sub_root == c) return;
+    cb_temp &= ~b;
+    if (!(hc_used & b)) hc_unblock_host(c);
+}
+static void cb_end(void) {
+    uint8_t c = cb_new;
+    cb_new    = AP_HC_UNUSED;
+    cb_let_go(c);
+}
+static void cb_start(uint8_t col, bool eaten) {
+    cb_new   = col;
+    cb_t     = timer_read();
+    cb_eaten = eaten;
+    still_x = still_y = 0;
+}
+static void cb_task(void) {
+    if (cb_new < AP_HOST_COUNT && !cb_live()) cb_new = AP_HC_UNUSED;
+    for (uint8_t c = 0; cb_temp && c < AP_HOST_COUNT; c++) {
+        if (c != cb_new) cb_let_go(c);
+    }
+}
+
+static bool cb_fire(uint8_t col) {
+    int8_t i = cb_live() && col != cb_new ? cb_find(cb_new, col) : -1;
+    if (i < 0) return false;
+    uint8_t pair = combo.pair[i];
+    hc_order_remove(cb_new);
+    if (hc_ball_ctx_root == cb_new) hc_ball_ctx_reset();
+    cb_new = AP_HC_UNUSED;
+    cb_temp &= ~pair;
+    drag_hosts &= ~pair;
+    hc_held &= ~pair;
+    hc_armed &= ~pair;
+    hc_deferred &= ~pair;
+    hc_used &= ~pair;
+    still_x = still_y = 0;
+    hc_swallow |= pair; // both releases are eaten, so neither button clicks or starts a chord until pressed again
+    hc_release_out();
+    hc_out      = combo.out[i];
+    hc_out_mask = pair; // held until the first of the two is let go
+    hc_dispatch(hc_out, true);
+    ap_led_hc_flash();
+    return true;
+}
+
+// Keep the pointer where it was during a combo window and between the clicks of a double click: pressing buttons
+// nudges the ball. Real movement passes at once, with nothing lost. false = still holding it back.
+static bool ball_moves(report_mouse_t *r) {
+    bool window = cb_live() && !cb_eaten;
+    if (window || (mc_n && !mc_moving)) {
+        still_x = hc_sat16((int32_t)still_x + r->x);
+        still_y = hc_sat16((int32_t)still_y + r->y);
+        r->x = r->y = 0;
+        if ((int32_t)still_x * still_x + (int32_t)still_y * still_y < CB_TWITCH * CB_TWITCH) return false;
+        if (window) cb_end();
+        mc_moving = true;
+    }
+    r->x    = hc_sat16((int32_t)r->x + still_x);
+    r->y    = hc_sat16((int32_t)r->y + still_y);
+    still_x = still_y = 0;
+    return true;
+}
+
 bool ap_hc_motion_task(report_mouse_t *r) {
     hc_refresh_armed();
+    if (!ball_moves(r)) return false;
 
     if (drag_hosts) {
         // Only direct RMB is both a drag host and deferred. A chord that
@@ -599,7 +909,8 @@ bool ap_hc_motion_task(report_mouse_t *r) {
                     hc_ball_phi_x = (hc_ball_phi_x * (int32_t)rem8) / (int32_t)mag8;
                     hc_ball_phi_y = (hc_ball_phi_y * (int32_t)rem8) / (int32_t)mag8;
                     if (g_sub) hc_sub_used |= g_sub;
-                    hc_mark_used(g_root);
+                    hc_mark_used(g_root, out);
+                    hc_hit_once(hc_ball_slot);
                     hc_ball_last_fire = now;
                     ap_led_hc_flash();
                     hc_dispatch(out, true);
@@ -629,7 +940,8 @@ bool ap_hc_motion_task(report_mouse_t *r) {
                 uint16_t out = hc_find_ball(g_root, g_sub, dir);
                 if (out > KC_TRNS) {
                     if (g_sub) hc_sub_used |= g_sub;
-                    hc_mark_used(g_root);
+                    hc_mark_used(g_root, out);
+                    hc_hit_once(hc_ball_slot);
                     hc_ball_last_fire = now;
                     if (hc_ball_oneshot(g_root)) hc_ball_fired = true;
                     else hc_ball_repeating = true;
@@ -679,7 +991,7 @@ bool ap_hc_motion_task(report_mouse_t *r) {
 
     if (hc_ball(target) == HC_BALL_DRAG) {
         hc_ball_drag_col = target;
-        hc_mark_used(target);
+        hc_mark_used(target, KC_NO);
         ap_hc_drag_set(true);
         r->x      = hc_sat16(hc_ball_x);
         r->y      = hc_sat16(hc_ball_y);
@@ -698,7 +1010,7 @@ uint16_t ap_hc_knob_lookup(uint8_t kcol, uint8_t *host_out) {
             ap_hc_t *h = &dyn.hc[i];
             if (h->hold_btn == hc_sub_root && h->sub_mask == hc_sub_mask &&
                 h->trigger_mask == kbit && h->out > KC_TRNS) {
-                if (host_out) *host_out = (uint8_t)(hc_sub_root | 0x80U);
+                if (host_out) { *host_out = (uint8_t)(hc_sub_root | 0x80U); hc_knob_slot = i; }
                 return h->out;
             }
         }
@@ -711,7 +1023,7 @@ uint16_t ap_hc_knob_lookup(uint8_t kcol, uint8_t *host_out) {
             ap_hc_t *h = &dyn.hc[i];
             if (h->hold_btn == c && h->sub_mask == 0 &&
                 h->trigger_mask == kbit && h->out > KC_TRNS) {
-                if (host_out) *host_out = c;
+                if (host_out) { *host_out = c; hc_knob_slot = i; }
                 return h->out;
             }
         }
@@ -721,7 +1033,8 @@ uint16_t ap_hc_knob_lookup(uint8_t kcol, uint8_t *host_out) {
 
 void ap_hc_knob_commit(uint8_t host_col, bool flash) {
     if (host_col & 0x80U) hc_sub_used |= hc_sub_mask;
-    hc_mark_used(host_col & 0x07U);
+    hc_mark_used(host_col & 0x07U, KC_NO);
+    hc_hit_once(hc_knob_slot);
     hc_ball_x = hc_ball_y = 0;
     if (flash) ap_led_hc_flash();
 }
@@ -747,8 +1060,31 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
         record->event.time = timer_read(); // stamp physical press time once
         hc_refresh_armed();
 
+        // Any press stops cruise scroll and does nothing else, except letting go of a click lock it would also end.
+        // Buttons added while that press is held are eaten too, so repeating a chord to stop does not leak its second key.
+        if (hc_eat || ap_cruise_stop()) {
+            hc_eat |= bit;
+            hc_swallow |= bit;
+            ap_click_unlock(keycode == AP_CLICK_LOCK ? CL_ALL : cl_bit(keycode));
+            return false;
+        }
+
+        // Click Lock wins over every chord. Pressing a locked mouse button only releases it.
+        if (ap_click_unlock(cl_bit(keycode))) {
+            if (cb_fire(col)) return false; // pressed together with its combo partner: both happen
+            cb_end();
+            hc_swallow |= bit;
+            if (cb_find(col, AP_HC_UNUSED) >= 0) cb_start(col, true);
+            return false;
+        }
+        if (keycode == AP_CLICK_LOCK && (cl_lock || cl_held())) {
+            if (hc_pend) hc_resolve(true);
+            return true; // process_record_aplus() calls ap_click_lock()
+        }
+
         // 4. Multi-button trigger chord already pending.
         if (hc_pend) {
+            if (cb_new != hc_pend_root) cb_end();
             uint16_t want = hc_pend | bit;
             if (hc_find_btn(hc_pend_root, hc_pend_sub, want, false, false) >= 0) {
                 if (hc_n < 8) hc_buf[hc_n++] = *record;
@@ -761,6 +1097,7 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
 
         // 5. Already inside a nested sub-host state.
         if (hc_sub_mask != 0 && hc_sub_root < AP_HOST_COUNT) {
+            if (cb_new != hc_sub_root) cb_end();
             if (!(hc_sub_mask & bit) && col != hc_sub_root) {
                 if (hc_has_nested_with(hc_sub_root, (uint8_t)(hc_sub_mask | bit))) {
                     if (hc_sub_depth < AP_HOST_COUNT) hc_sub_stack[hc_sub_depth++] = col;
@@ -783,6 +1120,7 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
                 uint8_t root = hc_order[k];
                 if (root == col || !(hc_armed & (1U << root))) continue;
                 if (hc_has_nested_with(root, bit)) {
+                    if (root != cb_new) cb_end(); // an earlier press acts before this chord does
                     hc_sub_root     = root;
                     hc_sub_mask     = bit;
                     hc_sub_stack[0] = col;
@@ -796,11 +1134,16 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
                 uint8_t root = hc_order[k];
                 if (root == col || !(hc_armed & (1U << root))) continue;
                 if (hc_find_btn(root, 0, bit, false, false) >= 0) {
+                    if (root != cb_new) cb_end();
                     hc_queue_btn_trigger(record, root, 0, bit);
                     return false;
                 }
             }
         }
+
+        if (cb_fire(col)) return false;
+        cb_end();
+        if (keycode == AP_DBLCLK || keycode == AP_TPLCLK) mc_drop_waiting(); // a tap dance has not decided yet
 
         // 7. No chord matched: resolve unused deferred hosts, then register this button as a potential host.
         for (uint8_t c = 0; c < AP_HOST_COUNT; c++) {
@@ -831,8 +1174,15 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
         hc_live_released &= ~bit;
         if (timer_elapsed(record->event.time) >= dyn.hc_hold_term) hc_armed |= bit;
         else hc_armed &= ~bit;
-        // Direct RMB waits for movement or release regardless of saved host mode.
-        if (keycode == MS_BTN2 || (!(drag_hosts & bit) && hc_is_active_host(col) && hc_mode(col) != HC_MODE_LIVE)) {
+        // Direct RMB waits for movement or release regardless of saved host mode. Click Lock never waits.
+        bool wait = keycode == MS_BTN2 || (keycode != AP_CLICK_LOCK && !(drag_hosts & bit) && hc_is_active_host(col) && hc_mode(col) != HC_MODE_LIVE);
+        cb_temp &= ~bit;
+        if (cb_find(col, AP_HC_UNUSED) >= 0) {
+            cb_start(col, false);
+            if (!wait) cb_temp |= bit;
+            wait = true;
+        }
+        if (wait) {
             hc_deferred |= bit;
             hc_ball_x = hc_ball_y = 0;
             return false;
@@ -841,6 +1191,11 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
     }
 
     // Release
+    hc_eat &= ~bit;
+    if (col == cb_new) {
+        cb_new  = AP_HC_UNUSED;
+        still_x = still_y = 0; // like the Smart deadzone: a click lands where it was pressed
+    }
     if (hc_pend) hc_resolve(false); // must run before modifying hc_held / hc_sub_mask
 
     // 2. Releasing a button inside the active sub-host stack.
@@ -860,7 +1215,8 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
             if (!(hc_sub_used & bit)) {
                 int8_t ex = hc_find_btn(hc_sub_root, parent_sub, bit, true, false);
                 if (ex >= 0) {
-                    hc_mark_used(hc_sub_root);
+                    hc_mark_used(hc_sub_root, dyn.hc[ex].out);
+                    hc_hit(ex);
                     if (parent_sub) hc_sub_used |= parent_sub;
                     hc_start_tap_out(dyn.hc[ex].out);
                     ap_led_hc_flash();
@@ -903,7 +1259,8 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
         if (hc_sub_depth == 1 && !hc_sub_used) {
             int8_t ex = hc_find_btn(hc_sub_root, 0, hc_sub_mask, true, false);
             if (ex >= 0) {
-                hc_mark_used(hc_sub_root);
+                hc_mark_used(hc_sub_root, dyn.hc[ex].out);
+                hc_hit(ex);
                 hc_start_tap_out(dyn.hc[ex].out);
                 ap_led_hc_flash();
             } else if (hc_deferred & bit) {
@@ -919,6 +1276,7 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
     }
 
     // 4. Standard release cleanup.
+    cb_temp &= ~bit;
     drag_hosts &= ~bit;
     hc_held  &= ~bit;
     hc_armed &= ~bit;
@@ -957,6 +1315,17 @@ bool ap_hc_pre_process(uint16_t keycode, keyrecord_t *record) {
 }
 
 void ap_hc_task(void) {
+    // Buttons change places when the hand mode flips, whatever flipped it.
+    static bool hand;
+    if (hand != is_swap_hands_on()) {
+        hand = !hand;
+        ap_click_unlock(CL_ALL);
+        ap_cruise_stop();
+    }
+
+    cb_task();
+    mc_task();
+
     // 1. Flush queued non-blocking tap-on-release UP events and dual-role sub-host fallback taps.
     if (hc_pend_up_mask) {
         for (uint8_t c = 0; c < AP_HOST_COUNT; c++) {
@@ -974,7 +1343,7 @@ void ap_hc_task(void) {
     if (!hc_pend && !hc_sub_mask && hc_deferred && dyn.hc_unblock_ms) {
         for (uint8_t c = 0; c < AP_HOST_COUNT; c++) {
             uint8_t bit = 1U << c;
-            if ((hc_deferred & bit) && hc_mode(c) == HC_MODE_SMART && !((hc_used | drag_hosts) & bit) && !hc_has_ball(c, 0) &&
+            if ((hc_deferred & bit) && c != cb_new && hc_mode(c) == HC_MODE_SMART && !((hc_used | drag_hosts) & bit) && !hc_has_ball(c, 0) &&
                 timer_elapsed(hc_down_rec[c].event.time) >= dyn.hc_unblock_ms) {
                 hc_unblock_host(c);
             }
@@ -996,6 +1365,10 @@ void ap_hc_task(void) {
         hc_used          = 0;
         hc_live_released = 0;
         hc_swallow       = 0;
+        hc_eat           = 0;
+        cb_temp          = 0;
+        cb_new           = AP_HC_UNUSED;
+        memset(hc_count_seen, 0, sizeof(hc_count_seen));
         hc_pend          = 0;
         hc_pend_root     = AP_HC_UNUSED;
         hc_pend_sub      = 0;
@@ -1012,6 +1385,98 @@ void ap_hc_task(void) {
 }
 
 /* ---- Storage and Via ---- */
+
+/* Chord counter storage. Counts live in RAM. A save writes only the counters that changed. */
+#define COUNT_MAGIC 0xC5
+#define COUNT_SAVE_MS (30UL * 60 * 1000) // at most this often while in use, see ap_housekeeping
+_Static_assert(AP_COUNT_ADDR + sizeof(ap_count_t) < TOTAL_EEPROM_BYTE_COUNT, "counter must leave the last EEPROM byte at 0");
+
+static void count_load(void) {
+    eeprom_read_block(&hc_count, (void *)AP_COUNT_ADDR, sizeof(hc_count));
+    if (hc_count.magic != COUNT_MAGIC) hc_count = (ap_count_t){.magic = COUNT_MAGIC};
+}
+static void count_store(size_t at) { // 2 bytes, written only if they differ
+    eeprom_update_block((uint8_t *)&hc_count + at, (void *)(AP_COUNT_ADDR + at), 2);
+}
+void ap_count_save(void) {
+    if (!hc_count_dirty) return;
+    hc_count_dirty = false;
+    for (size_t i = 0; i < sizeof(hc_count); i += 2) count_store(i);
+}
+// The slot now holds another chord: start over, and mark it so 0 does not read as "never used since the start date".
+// Saved at once, like the chord itself: after an unplug the new chord must not show the old one's uses.
+static void hc_count_forget(uint8_t i) {
+    hc_count.n[i] = 0;
+    hc_count.changed[i >> 3] |= 1U << (i & 7);
+    count_store(offsetof(ap_count_t, n) + i * 2);
+    count_store(offsetof(ap_count_t, changed) + (i >> 4) * 2);
+}
+// quiet = nobody is pressing or scrolling: a save now and then erases flash, which stalls the A+ briefly.
+void ap_count_task(bool quiet) {
+    static uint32_t clean_t;
+    if (!hc_count_dirty) clean_t = timer_read32();
+    else if (quiet && timer_elapsed32(clean_t) >= COUNT_SAVE_MS) ap_count_save();
+}
+// Get: d[0] = first slot, reply d[1..24] = 12 counts, d[25..26] = their "changed" bits. d[0] = 0xFF: d[1..4] = start time.
+// Set: d[0] = 0 clears everything, 1 only fills in a missing start time. d[1..4] = the time now. Big-endian.
+static bool count_via(uint8_t *d, bool set) {
+    if (set) {
+        uint32_t t = (uint32_t)d[1] << 24 | (uint32_t)d[2] << 16 | (uint32_t)d[3] << 8 | d[4];
+        if (d[0] > 1 || (d[0] == 1 && hc_count.since)) return true;
+        if (!d[0]) hc_count = (ap_count_t){.magic = COUNT_MAGIC};
+        hc_count.since = t;
+        hc_count_dirty = true;
+        ap_count_save();
+    } else if (d[0] == 0xFF) {
+        for (uint8_t i = 0; i < 4; i++) d[1 + i] = hc_count.since >> (24 - 8 * i);
+    } else {
+        d[25] = d[26] = 0;
+        for (uint8_t k = 0; k < 12; k++) {
+            uint16_t i = d[0] + k, n = i < AP_HC_COUNT ? hc_count.n[i] : 0;
+            d[1 + 2 * k] = n >> 8;
+            d[2 + 2 * k] = n;
+            if (i < AP_HC_COUNT && (hc_count.changed[i >> 3] & (1U << (i & 7)))) d[25 + (k >> 3)] |= 1U << (k & 7);
+        }
+    }
+    return true;
+}
+
+/* Combo storage */
+static void combo_sanitize(void) {
+    combo.term = MIN(MAX(combo.term, 15), 120);
+    for (uint8_t i = 0; i < AP_COMBO_COUNT; i++) {
+        uint8_t p = combo.pair[i], rest = p & (p - 1);
+        if (!rest || (rest & (rest - 1))) combo.pair[i] = 0; // exactly two buttons
+    }
+}
+static void combo_save(void) {
+    eeprom_update_block(&combo, (void *)AP_COMBO_ADDR, sizeof(combo));
+}
+static void combo_load(void) {
+    eeprom_read_block(&combo, (void *)AP_COMBO_ADDR, sizeof(combo));
+    if (combo.magic != CB_MAGIC) combo = (ap_combo_t){.magic = CB_MAGIC, .term = CB_TERM_DEFAULT};
+    combo_sanitize();
+}
+// 169: d = [slot, field, value]: field 0 = pair (1 byte), 1 = output (2 bytes, big-endian). 170: d = [term].
+static bool combo_via(uint8_t id, uint8_t *d, bool set) {
+    if (id == id_ap_combo_term) {
+        if (set) combo.term = d[0];
+        else d[0] = combo.term;
+    } else {
+        if (d[0] >= AP_COMBO_COUNT || d[1] > 1) return false;
+        uint8_t *p = &combo.pair[d[0]];
+        uint16_t *o = &combo.out[d[0]];
+        if (set && d[1]) *o = (uint16_t)d[2] << 8 | d[3];
+        else if (set) *p = d[2];
+        else if (d[1]) { d[2] = *o >> 8; d[3] = *o; }
+        else d[2] = *p;
+    }
+    if (set) {
+        combo_sanitize();
+        combo_save();
+    }
+    return true;
+}
 
 static void dyn_save(void) {
     eeconfig_update_user_datablock(&dyn, APLUS_DYN_OFFSET, sizeof(dyn));
@@ -1050,6 +1515,8 @@ static void dyn_sanitize(void) {
 }
 
 void dyn_defaults(void) {
+    combo = (ap_combo_t){.magic = CB_MAGIC, .term = CB_TERM_DEFAULT};
+    combo_save();
     memset(&dyn, 0, sizeof(dyn));
     for (uint8_t i = 0; i < AP_TD_COUNT; i++) dyn.td[i].term = TAPPING_TERM;
     dyn.hc_move_thresh = 6;
@@ -1090,6 +1557,8 @@ void dyn_grow(void) {
 }
 
 void dyn_init(void) {
+    count_load();
+    combo_load();
     eeconfig_read_user_datablock(&dyn, APLUS_DYN_OFFSET, sizeof(dyn));
     dyn_sanitize();
     for (uint8_t i = 0; i < AP_TD_COUNT; i++)
@@ -1113,11 +1582,15 @@ static int8_t hc_field(uint8_t index, uint8_t field, size_t *n) {
 // [col, val] for hc_host; [val] for hc_move_thresh; [val_hi, val_lo] for hc_unblock_ms / hc_hold_term;
 // [index, hue, sat] for colour (0..7). 2-byte values are big-endian.
 bool dyn_via_set(uint8_t id, uint8_t *d) {
-    void  *f;
-    size_t n = 2;
+    if (id == id_ap_hc_count) return count_via(d, true);
+    if (id == id_ap_combo || id == id_ap_combo_term) return combo_via(id, d, true);
+    void   *f;
+    size_t  n  = 2;
+    int16_t hc = -1; // hold-chord slot being written, and what it held before
+    ap_hc_t was = {0};
     if (id == id_ap_colour) {
         if (d[0] >= AP_COLOUR_COUNT) return false;
-        f                   = dyn.colour[d[0]];
+        f                 = dyn.colour[d[0]];
         dyn.colour[d[0]][0] = d[1];
         dyn.colour[d[0]][1] = d[2];
         leds_refresh();
@@ -1145,6 +1618,8 @@ bool dyn_via_set(uint8_t id, uint8_t *d) {
         int8_t off = hc_field(d[0], d[1], &n);
         if (off < 0) return false;
         uint8_t *slot = (uint8_t *)&dyn.hc[d[0]];
+        hc            = d[0];
+        was           = dyn.hc[hc];
         f             = slot + off;
         if (n == 2) *(uint16_t *)f = (uint16_t)d[2] << 8 | d[3];
         else *(uint8_t *)f = d[2];
@@ -1155,12 +1630,15 @@ bool dyn_via_set(uint8_t id, uint8_t *d) {
         return false;
     }
     dyn_sanitize();
+    if (hc >= 0 && memcmp(&was, &dyn.hc[hc], sizeof(was))) hc_count_forget(hc); // restoring the same chord keeps its count
     // Write only the changed bytes: a full-block write costs many wear-levelling log entries.
     eeconfig_update_user_datablock(f, APLUS_DYN_OFFSET + ((uint8_t *)f - (uint8_t *)&dyn), n);
     return true;
 }
 
 bool dyn_via_get(uint8_t id, uint8_t *d) {
+    if (id == id_ap_hc_count) return count_via(d, false);
+    if (id == id_ap_combo || id == id_ap_combo_term) return combo_via(id, d, false);
     if (id == id_ap_hc) {
         size_t n;
         int8_t off = hc_field(d[0], d[1], &n);

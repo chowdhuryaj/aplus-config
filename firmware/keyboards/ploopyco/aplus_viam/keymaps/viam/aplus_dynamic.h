@@ -10,6 +10,11 @@
 #define AP_HC_HOLD_TERM_DEFAULT 0
 #define AP_HC_CHORD_TERM_MS     50
 #define AP_HC_UNUSED            0xFF
+#define AP_CLICK_LOCK           0x7E5F // QK_USER keycode, the next one after AP_SCROLL_MODE in keymap.c
+#define AP_CRUISE               0x7E60
+#define AP_DBLCLK               0x7E61 // double left click
+#define AP_TPLCLK               0x7E62 // triple left click
+#define AP_COMBO_COUNT          28     // every pair of the 8 buttons
 
 #define AP_HC_BTN_MASK        0x00FFU
 #define AP_HC_KNOB_MASK       0x0F00U
@@ -58,7 +63,35 @@ bool     ap_hc_motion_task(report_mouse_t *r);
 uint16_t ap_hc_knob_lookup(uint8_t kcol, uint8_t *host_out);
 void     ap_hc_knob_commit(uint8_t host_col, bool flash);
 void     ap_hc_knob_fire(uint16_t kc);
-void     leds_refresh(void);                              // keymap.c
+void     ap_click_lock(void);                             // lock the held mouse buttons, or release every lock
+bool     ap_click_unlock(uint8_t buttons);                // bit 0 = MB1; false if none of them was locked
+bool     ap_click_locked(void);
+bool     ap_cruise_stop(void);                            // keymap.c: true if cruise scroll was on
+void     ap_count_save(void);                             // write unsaved chord counts to storage
+void     ap_count_task(bool quiet);                       // saves them now and then
+
+void     ap_multi_click(uint8_t n);                       // n left clicks, timed in the background
+bool     ap_multi_click_cancel(void);                     // true if one was running
+
+// Combos: two buttons pressed together. Stored right before the chord counter (config.h).
+typedef struct {
+    uint8_t  magic;
+    uint8_t  term;                 // ms the two presses may be apart
+    uint8_t  reserved[2];
+    uint16_t out[AP_COMBO_COUNT];  // output keycode
+    uint8_t  pair[AP_COMBO_COUNT]; // two button bits, 0 = slot off
+} ap_combo_t;
+_Static_assert(sizeof(ap_combo_t) == 88, "combo layout");
+
+// Chord counter, in the last bytes of the 4 KB EEPROM (taken from the end of the macro space, see config.h).
+typedef struct {
+    uint8_t  magic, reserved[3];
+    uint32_t since;                    // Unix time counting started, written by the configurator (0 = not set yet)
+    uint8_t  changed[AP_HC_COUNT / 8]; // bit per slot: chord added or edited after that time
+    uint16_t n[AP_HC_COUNT];           // times used, stops at 65535
+} ap_count_t;
+_Static_assert(sizeof(ap_count_t) == 280, "chord counter layout");
+void     leds_refresh(void);                             // keymap.c
 void     ap_wheel_notch(uint16_t kc);                     // keymap.c
 bool     ap_td_custom(uint16_t kc, bool down, bool held); // keymap.c
 bool     ap_os_exec(uint16_t kc, bool down);              // keymap.c: OS-aware keycodes

@@ -1,6 +1,6 @@
 {
     "version": 1,
-    "notes": "A+ v21 with two motion profiles, one 2x8 layer, 128 nested Hold-Chords and 16 Tap Dances.",
+    "notes": "A+ v22 with Click Lock, cruise scroll, chord counter, combos, two motion profiles, one 2x8 layer, 128 nested Hold-Chords and 16 Tap Dances.",
     "keymap": "viam",
     "layout": "LAYOUT",
     "modules": [
