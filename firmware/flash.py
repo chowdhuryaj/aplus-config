@@ -51,6 +51,9 @@ BACKUP_KEEP = 10
 LEGACY_BACKUP = HERE / ".last-backup.json"  # single-file backup written before the rolling ones
 DEFAULT_PORT = 18427
 MAX_BODY = 64 * 1024
+RECORD_DIR = HERE / "recordings"  # ball gesture recordings from the page, ignored by git
+MAX_RECORDING = 8 * 1024 * 1024
+RECORD_KINDS = {"cw", "ccw", "up", "down", "left", "right", "ordinary"}
 # Leading bytes of a VIA reply (command id included) that echo the request: value id, offset and size, layer/row/col.
 ECHO_LEN = {0x02: 2, 0x03: 2, 0x04: 4, 0x05: 4, 0x07: 3, 0x08: 3, 0x09: 2,
             0x0E: 4, 0x0F: 4, 0x12: 4, 0x13: 4, 0x14: 3, 0x15: 3}
@@ -85,6 +88,41 @@ def save_backup(backup: dict[str, Any]) -> Path:
     tmp.replace(path)
     for old in sorted(BACKUP_DIR.glob(BACKUP_GLOB))[:-BACKUP_KEEP]:
         old.unlink()
+    return path
+
+
+def save_recording(rec: dict[str, Any]) -> Path:
+    """Write one recording session. Rebuilt from checked numbers, so nothing but ball movement can get in."""
+    def num(v: Any, lo: float, hi: float) -> float:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise ValueError("Recording has a bad number")
+        return v
+
+    session = rec.get("session")
+    if not isinstance(session, str) or len(session) != 15 or session[8] != "-" or not (session[:8] + session[9:]).isdecimal():
+        raise ValueError("Recording has a bad session name")
+    if not session.isascii() or not isinstance(rec.get("tries"), list) or len(rec["tries"]) > 200:
+        raise ValueError("Recording has a bad list of tries")
+    out: dict[str, Any] = {"format": "aplus-gesture-recording", "version": 1, "session": session, "dpi": num(rec.get("dpi"), 100, 12000),
+                           "profile": [num(x, 0, 255) for x in rec.get("profile", [])[:14]], "tries": []}
+    for flag in ("raw_profile", "raw_macos", "left_handed", "invert_x", "invert_y", "demo"):
+        out[flag] = rec.get(flag) is True
+    for t in rec["tries"]:
+        if not isinstance(t, dict) or t.get("kind") not in RECORD_KINDS:
+            raise ValueError("Recording has an unknown gesture")
+        cols = [t.get(k) for k in ("t", "x", "y")]
+        if not all(isinstance(c, list) and len(c) == len(cols[0]) <= 200_000 for c in cols):
+            raise ValueError("Recording has bad samples")
+        out["tries"].append({"kind": t["kind"], "t": [num(v, 0, 1e6) for v in cols[0]], "x": [num(v, -40000, 40000) for v in cols[1]],
+                             "y": [num(v, -40000, 40000) for v in cols[2]],
+                             "device": {k: num((t.get("device") or {}).get(k, 0), 0, 2**32) for k in ("travel", "peak", "radius")}})
+    RECORD_DIR.mkdir(exist_ok=True)
+    RECORD_DIR.chmod(0o700)
+    path = RECORD_DIR / f"gestures-{session}.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.touch(0o600)
+    tmp.write_text(json.dumps(out, separators=(",", ":")))
+    tmp.replace(path)
     return path
 
 
@@ -515,7 +553,7 @@ def make_server(port: int, qmk_dir: Path | None = None, token: str | None = None
             self.end_headers()
             self.wfile.write(raw)
 
-        def _body(self) -> dict[str, Any] | None:
+        def _body(self, limit: int = MAX_BODY) -> dict[str, Any] | None:
             """The request's JSON object. Replies 400 or 413 itself and returns None when the body is not acceptable."""
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -524,8 +562,8 @@ def make_server(port: int, qmk_dir: Path | None = None, token: str | None = None
             if length < 0:
                 self._json(400, {"ok": False, "error": "Invalid Content-Length"})
                 return None
-            if length > MAX_BODY:
-                self._json(413, {"ok": False, "error": f"Request body over {MAX_BODY} bytes"})
+            if length > limit:
+                self._json(413, {"ok": False, "error": f"Request body over {limit} bytes"})
                 return None
             try:
                 req = json.loads(self.rfile.read(length) or b"{}")
@@ -569,6 +607,7 @@ def make_server(port: int, qmk_dir: Path | None = None, token: str | None = None
                         "rpi_rp2": find_rpi_rp2() is not None,
                         "busy": _flash_lock.locked(),
                         "can_build": qmk is not None,
+                        "can_record": True,
                         "files": [name for name, p in allowed_files.items() if p.is_file()],
                         "token_ok": self._token_ok(),  # lets the macOS app tell the helper it started from another one
                     },
@@ -577,6 +616,16 @@ def make_server(port: int, qmk_dir: Path | None = None, token: str | None = None
 
         def do_POST(self) -> None:
             path = urlsplit(self.path).path
+            if path == "/record":
+                if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":  # the page itself only, no token
+                    return self._json(403, {"ok": False, "error": "Only the helper's own page may do this"})
+                rec = self._body(MAX_RECORDING)
+                if rec is None:
+                    return
+                try:
+                    return self._json(200, {"ok": True, "file": save_recording(rec).name})
+                except (ValueError, TypeError, AttributeError) as e:
+                    return self._json(400, {"ok": False, "error": str(e)})
             if path not in ("/hid", "/hid/close", "/flash"):
                 return self._json(404, {"ok": False, "error": "Not found"})
             if not self._may_write():

@@ -118,14 +118,14 @@ export const TD_COUNT = 16;
 export const COMBO_COUNT = 28; // every pair of the 8 buttons
 // Free-ball gestures (firmware v24+), in the order of BG_* in aplus_gesture.h. Sizes are ball surface, not pixels.
 export const BALL_GESTURES = [
-  { name: 'Double circle, clockwise', short: '2× circle ↻', how: 'Roll two quick circles in a row, clockwise. About a second for both.' },
-  { name: 'Double circle, counterclockwise', short: '2× circle ↺', how: 'The same, the other way round.' },
-  { name: 'Up-down wiggle', short: 'Wiggle ↕', how: 'Shake the ball up and down, 4 or 5 quick strokes.' },
-  { name: 'Side-to-side wiggle', short: 'Wiggle ↔', how: 'Shake the ball left and right, 4 or 5 quick strokes. Shaking the pointer to find it looks the same, so expect that to fire it too.' },
-  { name: 'Up and back, twice', short: '2× ↑ and back', how: 'Flick up and back to where you started, twice, then stop.' },
-  { name: 'Down and back, twice', short: '2× ↓ and back', how: 'Flick down and back to where you started, twice, then stop.' },
-  { name: 'Left and back, twice', short: '2× ← and back', how: 'Flick left and back to where you started, twice, then stop.' },
-  { name: 'Right and back, twice', short: '2× → and back', how: 'Flick right and back to where you started, twice, then stop.' },
+  { name: 'Double circle, clockwise', short: '2× circle ↻', how: 'Roll two quick circles in a row, clockwise. About a second for both.', size: 'Rest, then 2 circles of ¼ to ½ inch, each under ¾ s' },
+  { name: 'Double circle, counterclockwise', short: '2× circle ↺', how: 'The same, the other way round.', size: 'Rest, then 2 circles of ¼ to ½ inch, each under ¾ s' },
+  { name: 'Up-down wiggle', short: 'Wiggle ↕', how: 'Shake the ball up and down, 4 or 5 quick strokes.', size: 'Rest, then 5 strokes of ¼ to 1½ inch, each under 0.3 s' },
+  { name: 'Side-to-side wiggle', short: 'Wiggle ↔', how: 'Shake the ball left and right, 4 or 5 quick strokes. Shaking the pointer to find it looks the same, so expect that to fire it too.', size: 'Rest, then 5 strokes of ¼ to 1½ inch, each under 0.3 s' },
+  { name: 'Up and back, twice', short: '2× ↑ and back', how: 'Flick up and back to where you started, twice, then stop.', size: 'Rest, 4 strokes of ¼ to 1½ inch, each under 0.3 s, then rest' },
+  { name: 'Down and back, twice', short: '2× ↓ and back', how: 'Flick down and back to where you started, twice, then stop.', size: 'Rest, 4 strokes of ¼ to 1½ inch, each under 0.3 s, then rest' },
+  { name: 'Left and back, twice', short: '2× ← and back', how: 'Flick left and back to where you started, twice, then stop.', size: 'Rest, 4 strokes of ¼ to 1½ inch, each under 0.3 s, then rest' },
+  { name: 'Right and back, twice', short: '2× → and back', how: 'Flick right and back to where you started, twice, then stop.', size: 'Rest, 4 strokes of ¼ to 1½ inch, each under 0.3 s, then rest' },
 ];
 export const HC_COUNT = 128, HOST_COUNT = 8, COLOUR_COUNT = 8, HC_UNUSED = 255;
 // Direct RMB waits for release or motion. A Tap Dance still owns its own timing.

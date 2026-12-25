@@ -1,6 +1,7 @@
 # Local device data and build products
 firmware/.last-backup.json
 firmware/backups/
+firmware/recordings/
 __pycache__/
 .pytest_cache/
 A+ Config.app/Contents/MacOS/

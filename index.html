@@ -240,6 +240,15 @@ body.picking .btn.vk.sel { border-color: var(--line); box-shadow: none; backgrou
 .combo-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: var(--card2); display: flex; flex-direction: column; gap: 8px; }
 .combo-card.editing { border-color: var(--nav); box-shadow: 0 0 0 1px var(--nav) inset; }
 .combo-card .row { margin: 0; justify-content: space-between; }
+.bg-art { flex: none; width: 112px; height: 78px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.bg-body { display: flex; gap: 12px; align-items: center; }
+#rec { width: min(860px, 94vw); padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); }
+#rec::backdrop { background: #0008; }
+#rec-pad { position: relative; height: min(56vh, 460px); margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card2); overflow: hidden; }
+#rec-pad canvas { width: 100%; height: 100%; display: block; }
+#rec-say { position: absolute; inset: 14px 14px auto; text-align: center; font-size: 18px; font-weight: 600; pointer-events: none; }
+#rec-say small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+#rec-say .bg-art { margin: 8px auto 0; display: block; }
 .badge.bg-count { min-width: 3.5em; margin: 0; }
 .badge.bg-count.on { border-color: var(--nav); }
 .combo-keys { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
@@ -522,6 +531,12 @@ body { padding-bottom:64px }
   <button id="map-follow" aria-pressed="false" hidden>Follow mouse</button>
   <button id="map-toggle" aria-controls="live-map" aria-expanded="false">Keymap</button>
 </div>
+<dialog id="rec" aria-labelledby="rec-title">
+  <div class="row spread"><b id="rec-title">Record my gestures</b><span id="rec-count" class="muted small"></span></div>
+  <div id="rec-pad" tabindex="0"><canvas></canvas><div id="rec-say"></div></div>
+  <p class="muted small" id="rec-note"></p>
+  <div class="row"><button id="rec-go" class="primary">Start</button><button id="rec-close">Close</button></div>
+</dialog>
 <dialog id="map-names" aria-labelledby="map-names-title">
   <form>
     <b id="map-names-title">Layer names</b>
@@ -2705,15 +2720,157 @@ const showPractice = guard(async () => {
   $('#practice-info').textContent = `Counting for ${span(p.seconds)}. ` + (p.last < 0 ? 'Nothing seen yet.' : `Last seen: ${v.BALL_GESTURES[p.last].name}, ${span(p.ago)} ago.`);
   practiceTimer = setTimeout(showPractice, 1000);
 });
+// Start dot, path with an arrow at its end. Strokes that lie on top of each other are drawn side by side.
+function gestureArt(i) {
+  const turn = [0, 0, 90, 0, -90, 90, 180, 0][i];
+  let d = i < 2 ? 'M60 13 A27 27 0 1 1 59 13 M60 13 A21 21 0 1 1 41 27'
+    : i < 4 ? 'M60 24 L88 28 L32 34 L88 40 L32 46 L92 52'
+    : 'M28 28 L92 32 L30 38 L92 44 L30 50';
+  const [ax, ay, a] = i < 2 ? [41, 27, -50] : i < 4 ? [92, 52, 6] : [30, 50, 174], [sx, sy] = i < 2 ? [60, 13] : i < 4 ? [60, 24] : [28, 28];
+  return svgEl('svg', { viewBox: '0 0 120 84', className: 'bg-art', role: 'img', 'aria-label': `How to do it: ${v.BALL_GESTURES[i].how}` },
+    svgEl('g', { transform: i === 1 ? 'translate(120 0) scale(-1 1)' : turn ? `rotate(${turn} 60 41)` : '', fill: 'none', stroke: 'var(--nav)', 'stroke-width': 2.4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' },
+      svgEl('path', { d }),
+      svgEl('path', { d: 'M0 0 L-9 -4.5 L-9 4.5 Z', transform: `translate(${ax} ${ay}) rotate(${a})`, fill: 'var(--nav)', stroke: 'none' }),
+      svgEl('circle', { cx: sx, cy: sy, r: 5, fill: 'var(--lime)', stroke: 'var(--card)', 'stroke-width': 1.5 })),
+    // two bars = rest: before every gesture, and after out and back
+    ...(i < 4 ? [4] : [4, 107]).map(x => svgEl('path', { d: `M${x} 72 h3 v8 h-3 z M${x + 5} 72 h3 v8 h-3 z`, fill: 'var(--muted)' })));
+}
+
+// ---- Record my gestures: relative ball movement with times, nothing else. Saved by the local helper only. ----
+const REC_KINDS = [['cw', 0], ['ccw', 1], ['up', 4], ['down', 5], ['left', 6], ['right', 7]], REC_TRIES = 5, REC_MOUSING = 60;
+function openRecorder() {
+  const box = $('#rec'), pad = $('#rec-pad'), canvas = pad.querySelector('canvas'), ctx = canvas.getContext('2d'), say = $('#rec-say'), go = $('#rec-go'), d = dev;
+  const plan = [...REC_KINDS.flatMap(([kind, art]) => slots(REC_TRIES).map(n => ({ kind, art, n }))), { kind: 'ordinary' }];
+  const two = n => String(n).padStart(2, '0'), now = new Date();
+  const rec = { session: `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`,
+    dpi: (vals.get(`id_dpi_presets[${vals.get('id_dpi_activepreset') || 0}]`) || 8) * 100, profile: [], raw_profile: false, raw_macos: false, demo: !isRealDev(d),
+    left_handed: lh(), invert_x: !!vals.get('id_pointer_invert_h'), invert_y: !!vals.get('id_pointer_invert_v'), tries: [] };
+  let step = 0, cur = null, running = false, closed = false, busy = false, profile = null, active = 0, timer = 0, renew = 0, dot = { x: 0, y: 0, v: 0, t: 0 };
+  const tell = (text, small = '', art = null) => say.replaceChildren(text, el('small', { textContent: small }), art == null ? '' : gestureArt(art));
+  const saved = () => rec.tries.length;
+  const size = () => { canvas.width = pad.clientWidth; canvas.height = pad.clientHeight; dot = { x: canvas.width / 2, y: canvas.height * .62, v: 0, t: 0 }; ctx.fillStyle = ctx.strokeStyle = getComputedStyle(pad).color; };
+  const targets = () => { ctx.globalAlpha = .35; for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.arc(canvas.width * (.08 + .14 * k), canvas.height * (.3 + .55 * ((k * 5 % 7) / 7)), 5 + k % 3 * 5, 0, 7); ctx.stroke(); } ctx.globalAlpha = 1; };
+  async function save() {
+    const r = await fetch(HELPER_URL + '/record', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(`Not saved: ${j.error}`);
+    return j.file;
+  }
+  // Linear passes ball counts through untouched. A trial lives in the A+'s memory for 60 s and is never stored.
+  const linear = async on => {
+    try {
+      if (!profile) { const m = await v.motionStatus(d); profile = m.profile; active = m.active; rec.profile = profile; }
+      await v.setMotion(d, on ? 1 : 0, active, on ? v.motionPresets.Linear : []);
+      rec.raw_profile = true;
+    } catch (e) { if (on) rec.raw_profile = false; else throw e; }
+  };
+  async function next() {
+    if (step >= plan.length) return finish();
+    const p = plan[step];
+    size();
+    busy = true;
+    await v.sampleMotion(d, true); // the A+ measures the raw movement itself: a check on what arrives here
+    busy = false;
+    cur = { kind: p.kind, t0: performance.now(), t: [], x: [], y: [], path: 0, last: 0 };
+    $('#rec-count').textContent = p.kind === 'ordinary' ? 'Last part' : `${step + 1} of ${plan.length - 1}`;
+    if (p.kind === 'ordinary') { targets(); tell(`Now mouse normally for ${REC_MOUSING} seconds`, 'Go from circle to circle, aim at the small ones, look for the dot, read along a line. No gestures on purpose.'); }
+    else tell(`${v.BALL_GESTURES[p.art].name}: try ${p.n + 1} of ${REC_TRIES}`, 'Do it the way that feels natural. Then rest a second. Click = do the last one again. Esc = pause.', p.art);
+  }
+  async function end() {
+    const c = cur; cur = null; busy = true;
+    let device = {};
+    try { device = await v.sampleMotion(d); } catch {}
+    rec.tries.push({ kind: c.kind, t: c.t, x: c.x, y: c.y, device });
+    step++;
+    if (c.kind === 'ordinary' || step % REC_TRIES === 0) { try { await save(); } catch (e) { busy = false; stop(); return tell(e.message); } }
+    busy = false;
+    if (running) await next();
+  }
+  function add(x, y, at) {
+    if (!cur || (!x && !y)) return;
+    const t = Math.max(0, at - cur.t0), dt = Math.max(.5, at - dot.t);
+    cur.t.push(Math.round(t * 10) / 10); cur.x.push(x); cur.y.push(y);
+    cur.path += Math.hypot(x, y); cur.last = performance.now();
+    // Show the dot as the pointer would move with the saved profile, so that it feels as usual.
+    const keep = Math.exp(-dt / 16); dot.v = dot.v * keep + Math.hypot(x, y) * 1000 / dt * (1 - keep); dot.t = at; // counts per second
+    const g = profile ? v.motionGain(profile, dot.v) : 1, W = canvas.width, H = canvas.height, nx = Math.max(0, Math.min(W, dot.x + x * g)), ny = Math.max(0, Math.min(H, dot.y + y * g));
+    ctx.beginPath(); ctx.moveTo(dot.x, dot.y); ctx.lineTo(nx, ny); ctx.stroke();
+    dot.x = nx; dot.y = ny;
+  }
+  function move(e) {
+    if (document.pointerLockElement !== pad) return;
+    // Every report the browser merged into this event, if they add up to it.
+    const all = e.getCoalescedEvents?.() ?? [], sum = k => all.reduce((n, c) => n + c[k], 0);
+    if (all.length > 1 && sum('movementX') === e.movementX && sum('movementY') === e.movementY) for (const c of all) add(c.movementX, c.movementY, c.timeStamp);
+    else add(e.movementX, e.movementY, e.timeStamp);
+  }
+  function tick() {
+    if (!running || !cur || busy) return;
+    const t = performance.now();
+    if (cur.kind === 'ordinary') { const left = Math.ceil(REC_MOUSING - (t - cur.t0) / 1000); $('#rec-count').textContent = `${Math.max(0, left)} s left`; if (left <= 0) end(); }
+    else if (cur.path > rec.dpi * .1 && t - cur.last > 900) end();
+  }
+  function again() {
+    if (!running || busy || !cur || cur.kind === 'ordinary') return;
+    if (cur.path < rec.dpi * .05 && step > 0 && plan[step - 1].kind === cur.kind) { rec.tries.pop(); step--; }
+    next();
+  }
+  async function start() {
+    go.disabled = true;
+    try {
+      try { await pad.requestPointerLock({ unadjustedMovement: true }); rec.raw_macos = true; }
+      catch { await pad.requestPointerLock(); rec.raw_macos = false; }
+      await linear(true);
+      running = true;
+      renew = setInterval(() => linear(true), 40000);
+      timer = setInterval(tick, 50);
+      await next();
+    } catch (e) { stop(); tell('Could not start', e.message); }
+    go.disabled = false;
+  }
+  function stop() {
+    running = false; cur = null;
+    clearInterval(timer); clearInterval(renew);
+    if (document.pointerLockElement === pad) document.exitPointerLock();
+    linear(false).catch(() => {}); // or it ends by itself within 60 s
+    go.textContent = saved() ? 'Go on' : 'Start'; go.classList.remove('hidden');
+  }
+  async function finish() {
+    const file = await save();
+    stop(); go.classList.add('hidden');
+    $('#rec-count').textContent = 'Done';
+    // Does the farthest point from the start agree with what the A+ measured?
+    const off = rec.tries.filter(t => t.device.radius > 100).map(t => { let x = 0, y = 0, r = 0; t.x.forEach((n, i) => { x += n; y += t.y[i]; const a = Math.abs(x), b = Math.abs(y); r = Math.max(r, Math.max(a, b) + (3 * Math.min(a, b) + 4 >> 3)); }); return r / t.device.radius; }).sort((a, b) => a - b);
+    const mid = off[off.length >> 1];
+    tell('Saved. Thank you!', `${file} · ${saved()} recordings` + (mid ? ` · ${Math.abs(mid - 1) < .03 ? 'matches what the A+ measured' : `${Math.round(mid * 100)}% of what the A+ measured, will be corrected`}` : ''));
+    status(`Gestures recorded: ${file}`);
+  }
+  const lockChange = () => { if (running && document.pointerLockElement !== pad) { stop(); tell('Paused', `${saved()} of ${plan.length} recorded. Go on when you like. The try in progress starts over.`); } };
+  const close = () => { if (closed) return; closed = true; if (running) stop(); document.removeEventListener('pointerlockchange', lockChange); pad.removeEventListener(moves, move); pad.removeEventListener('pointerdown', again); go.onclick = null; if (box.open) box.close();
+    if (saved() && step < plan.length) save().then(f => status(`Recording saved so far: ${f}`)).catch(e => status(e.message, true)); };
+  const moves = 'onpointerrawupdate' in pad ? 'pointerrawupdate' : 'pointermove';
+  document.addEventListener('pointerlockchange', lockChange);
+  pad.addEventListener(moves, move);
+  pad.addEventListener('pointerdown', again);
+  go.onclick = start; $('#rec-close').onclick = close; box.onclose = close;
+  go.textContent = 'Start'; go.classList.remove('hidden');
+  $('#rec-count').textContent = '';
+  $('#rec-note').textContent = 'Saves ball movement and times to a file on this Mac. No keys, no screen content. While it runs, the A+ uses the Linear motion profile in its memory only, and yours comes back at the end or after a minute.' + (rec.demo ? ' This is the demo: nothing real is measured.' : '');
+  box.showModal(); size();
+  tell('6 gestures, 5 tries each, then a minute of normal mousing', 'About 4 minutes. The pointer disappears while it records. Esc pauses, and what you did so far is kept.');
+}
 function drawBallGestures() {
   const on = practising();
   $('#ballbox').replaceChildren(
-    el('p', { className: 'muted small', textContent: 'Roll the ball without holding a button. Rest it for a moment first, then do the gesture in one go. Everything is off until you turn it on. Gestures wait while you hold a button, drag scroll, turn a knob, or use sniper, click lock or cruise scroll.' }),
+    el('p', { className: 'muted small', textContent: 'Roll the ball without holding a button. Rest it for a moment first, then do the gesture in one go. Everything is off until you turn it on. In the pictures the dot is the start and two bars mean rest. Gestures wait while you hold a button, drag scroll, turn a knob, or use sniper, click lock or cruise scroll.' }),
     el('div', { className: 'combo-card' + (on ? ' editing' : '') },
       el('div', { className: 'row' }, el('b', { textContent: 'Practice mode' }), bgSwitch('id_ap_practice', 'Practice mode')),
       mutedText('Counts all eight gestures, switched on or not, and does nothing else: no keys, no scrolling. Close this page, mouse normally for a few hours, then come back and read the counts. That shows which gestures you set off by accident. The counts are lost when the A+ is unplugged. Practice mode stays on.'),
       on ? el('div', { className: 'row' }, el('span', { id: 'practice-info', className: 'small', role: 'status', textContent: 'Reading counts…' }),
         el('button', { className: 'small', textContent: 'Reset counts', onclick: guard(async () => { await v.resetPractice(dev); await showPractice(); status('Practice counts reset.'); }) })) : ''),
+    helperInfo?.can_record ? el('div', { className: 'combo-card' },
+      el('div', { className: 'row' }, el('b', { textContent: 'Record my gestures' }), el('button', { className: 'primary small', textContent: 'Record', onclick: openRecorder })),
+      mutedText('A gesture does not work for you? Record five tries of each, so that the A+ can be fitted to your hand. About 4 minutes. Works with everything switched off.')) : '',
     ...v.BALL_GESTURES.map((g, i) => {
       const key = bgKey(i);
       return el('div', { className: 'combo-card' },
@@ -2725,7 +2882,7 @@ function drawBallGestures() {
               onclick: () => startPick(findItem(`id_ap_bg${i}_key`), g.name, 'Ball gestures', { accept: c => c !== 1 }) }),
             key ? delButton(`Clear the key for ${g.name}`, () => clearBallKey(i)) : '',
             bgSwitch(`id_ap_bg${i}_on`, g.name))),
-        mutedText(g.how),
+        el('div', { className: 'bg-body' }, gestureArt(i), el('div', {}, mutedText(g.how), el('div', { className: 'small', textContent: g.size }))),
         bgOn(i) && !key ? errText('On, but it has no key yet.') : bgRisky(key) ? errText(`Set off by accident, this would really send ${v.labelOf(key)}. A harmless key is safer here.`)
           : bgOneWay(key) ? errText(`This only switches ${v.labelOf(key)} on: gestures wait while it is on. You need a button to switch it off.`) : '');
     }),
@@ -2733,6 +2890,7 @@ function drawBallGestures() {
       el('div', { className: 'row' }, el('b', { textContent: 'Circle to scroll' }), bgSwitch('id_ap_circle_scroll', 'Circle to scroll')),
       mutedText('Keep circling after the second circle and the page scrolls, up to 12 steps per circle: clockwise down, counterclockwise up. The pointer stands still meanwhile. Stop, or roll straight, and it moves again. While this is on, a double circle sends its key when the ball stops instead of right away.')));
   showPractice();
+  if (HELPER_URL && !helperInfo) checkHelper().then(ok => { if (ok && page === 'Ball gestures') drawBallGestures(); });
 }
 
 // ---- Hold-Chords tab: host modes, nested sub-hosts, button & knob chords, Deferred drag ----

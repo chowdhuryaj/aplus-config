@@ -163,6 +163,19 @@ class BackupTests(FlashCase):
         path = flash.save_backup({"macro_bytes": [1]})  # macros can hold passwords
         self.assertEqual((path.stat().st_mode & 0o777, path.parent.stat().st_mode & 0o777), (0o600, 0o700))
 
+    def test_recordings_hold_ball_movement_only(self) -> None:
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(flash, "RECORD_DIR", Path(d) / "rec"):
+            ok = {"session": "20261225-180000", "dpi": 800, "profile": [20] * 14, "keys": "secret", "raw_macos": True,
+                  "tries": [{"kind": "cw", "t": [0, 1.5], "x": [1, -2], "y": [0, 3], "device": {"travel": 5}, "text": "secret"}]}
+            path = flash.save_recording(ok)
+            self.assertNotIn("secret", path.read_text())
+            self.assertEqual((path.stat().st_mode & 0o777, path.parent.stat().st_mode & 0o777), (0o600, 0o700))
+            for bad in ({"session": "../../x"}, {"session": "20261225-18000/"}, {"tries": [{"kind": "x"}]}, {"tries": [{"kind": "cw", "t": ["a"], "x": [1], "y": [1]}]},
+                        {"tries": [{"kind": "cw", "t": [1, 2], "x": [1], "y": [1]}]}, {"dpi": "x"}, {"tries": None}):
+                with self.assertRaises((ValueError, TypeError)):
+                    flash.save_recording({**ok, **bad})
+            self.assertEqual(len(list(path.parent.iterdir())), 1)
+
     def test_real_name_is_timestamped(self) -> None:
         self.assertRegex(flash.save_backup({}).name, r"^backup-\d{8}-\d{6}\.json$")
 
@@ -437,6 +450,16 @@ class OriginTests(ServerCase):
         self.assertEqual(self.hid(Origin=f"http://localhost:{self.port}")[0], 403, "localhost page, 127.0.0.1 helper")
         self.assertEqual(self.hid(Origin="http://127.0.0.1:9")[0], 403, "another local server")
         self.assertEqual(self.hid(Origin=f"https://127.0.0.1:{self.port}")[0], 403)
+        self.assertEqual(self.aplus.opens, 0)
+
+    def test_only_the_page_itself_can_save_a_recording(self) -> None:
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(flash, "RECORD_DIR", Path(d) / "rec"):
+            for headers in ({}, {"Origin": "https://chowdhuryaj.github.io"}, {"Origin": "http://127.0.0.1:9"}, {"Authorization": f"Bearer {self.TOKEN}"}):
+                self.assertEqual(self.call("POST", "/record", {"session": "20261225-180000"}, **headers)[0], 403)
+            self.assertFalse((Path(d) / "rec").exists())
+            self.assertEqual(self.call("POST", "/record", {"session": "20261225-180000"}, Origin=self.origin)[0], 400)
+            good = {"session": "20261225-180000", "dpi": 800, "profile": [], "tries": []}
+            self.assertEqual(self.call("POST", "/record", good, Origin=self.origin)[0], 200)
         self.assertEqual(self.aplus.opens, 0)
 
     def test_bearer_token_is_accepted_without_an_origin(self) -> None:
