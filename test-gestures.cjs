@@ -41,6 +41,10 @@ const { chromium } = require('playwright');
     const value = id => page.evaluate(id => demo().values.get(id), id);
     assert.equal(await cards.count(), 10); // practice, 8 gestures, circle to scroll
     assert.equal(await page.locator('#ballbox input:checked').count(), 0);
+    // The hosted page has no helper: no recorder, and it says why.
+    assert.equal(await page.getByRole('button', {name:'Record', exact:true}).count(), 0);
+    assert.match(await page.locator('#bg-local').innerText(), /flash\.py --serve/);
+    assert.match(await page.locator('#bg-note').innerText(), /only the two wiggles/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
     await shot('ball-gestures');
 

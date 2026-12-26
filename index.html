@@ -735,7 +735,7 @@ body { padding-bottom:64px }
 
     <div data-page="Flash" class="hidden">
       <div class="row">
-        <label class="chip"><input type="radio" name="fw" value="aplus-viam" checked>Install custom firmware (recommended)</label>
+        <label class="chip"><input type="radio" name="fw" value="aplus-viam" checked>Install custom firmware v24 (recommended)</label>
         <label class="chip"><input type="radio" name="fw" value="ploopy-stock">Restore Ploopy firmware</label>
       </div>
       <div id="fhelper" class="hidden" style="margin:12px 0;padding:12px;border:1px solid var(--border,#333);border-radius:8px">
@@ -2863,6 +2863,8 @@ function drawBallGestures() {
   const on = practising();
   $('#ballbox').replaceChildren(
     el('p', { className: 'muted small', textContent: 'Roll the ball without holding a button. Rest it for a moment first, then do the gesture in one go. Everything is off until you turn it on. In the pictures the dot is the start and two bars mean rest. Gestures wait while you hold a button, drag scroll, turn a knob, or use sniper, click lock or cruise scroll.' }),
+    el('p', { className: 'small', id: 'bg-note' }, el('b', { textContent: 'Experimental. ' }), 'With a real hand, only the two wiggles have worked so far. The double circles (and with them circle to scroll) and out and back, twice, still need tuning and may never fire for you.'),
+    HELPER_URL ? '' : el('p', { className: 'muted small', id: 'bg-local' }, 'Recording your own gestures needs the local helper: get the ', el('a', { href: 'https://github.com/chowdhuryaj/aplus-config', textContent: 'repository' }), ', run ', el('code', { textContent: './firmware/flash.py --serve' }), ' and open the address it prints in Chrome.'),
     el('div', { className: 'combo-card' + (on ? ' editing' : '') },
       el('div', { className: 'row' }, el('b', { textContent: 'Practice mode' }), bgSwitch('id_ap_practice', 'Practice mode')),
       mutedText('Counts all eight gestures, switched on or not, and does nothing else: no keys, no scrolling. Close this page, mouse normally for a few hours, then come back and read the counts. That shows which gestures you set off by accident. The counts are lost when the A+ is unplugged. Practice mode stays on.'),
@@ -3374,7 +3376,7 @@ function drawHoldChords(mappings = false) {
   if (combos) return drawCombos();
   if (mappings) return drawHcMappings();
   if (!isV10() || !def?.menus) {
-    return box.replaceChildren(el('p', { className: 'muted', textContent: 'Needs A+ firmware v10+ (open the Flash tab to update to v20).' }));
+    return box.replaceChildren(el('p', { className: 'muted', textContent: 'Needs A+ firmware v10+ (open the Flash tab to update to v24).' }));
   }
   const ver = vals.get('id_ap_version') || 0;
   const thresh = vals.get('id_ap_hc_move_thresh') ?? 6, unblockMs = vals.get('id_ap_hc_unblock_ms') ?? 0;
@@ -3386,8 +3388,8 @@ function drawHoldChords(mappings = false) {
 
   const upgradeNote = !isV16() ? el('div', { className: 'hc-warn', style: 'margin-bottom:10px',
     textContent: !isV15()
-      ? `Running A+ v${ver}. Update to v20 in Flash for 4-way Ball Gestures with speed-based repeat curves, Nested Hold-Chords, and 128 slots.`
-      : `Running A+ v${ver}. Update to v20 in Flash to configure repeat rate based on trackball movement speed.` }) : '';
+      ? `Running A+ v${ver}. Update to v24 in Flash for 4-way Ball Gestures with speed-based repeat curves, Nested Hold-Chords, and 128 slots.`
+      : `Running A+ v${ver}. Update to v24 in Flash to configure repeat rate based on trackball movement speed.` }) : '';
 
   const top = el('div', { className: 'row' },
     el('span', { className: 'badge', style: 'margin-left:0', textContent: `${used} / ${limit} chords` }),
@@ -4435,7 +4437,7 @@ function buildSettings() {
   const secs = def.menus.flatMap(m => m.content.map(sec => ({ m, sec, tab: tabOf(m.label, sec.label), items: sec.content.filter(it => !infoOnly(it)) })))
     .filter(x => x.tab === stab && x.items.length);
   const hints = {
-    'Pointer & Drag': isV17() ? 'Open Motion for profiles, acceleration, stability and guided calibration. DPI and drag divisors here apply to both grips.' : 'Update to v20 in Flash to enable Motion setup.',
+    'Pointer & Drag': isV17() ? 'Open Motion for profiles, acceleration, stability and guided calibration. DPI and drag divisors here apply to both grips.' : 'Update to v24 in Flash to enable Motion setup.',
     'Tap Dance': 'You can edit Tap Dances directly on any button from the Keys tab or on any Hold-Chord, or review all 16 slots here. With Auto-advance on, picking a Tap Dance field moves Tap → Hold → Double tap → Tap+Hold. For Drag scroll (TD(0)), the dance determines tap or hold. Layer, LT/MT, and nested configurable dances are unavailable.',
   };
   const showif = (m, sec) => [m.showIf, sec.showIf].filter(Boolean).map(e => `(${e})`).join(' && ');
